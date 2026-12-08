@@ -1,0 +1,30 @@
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sbom_ot
+      POSTGRES_USER: sbom_ot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sbom_ot"]
+      interval: 5s
+      retries: 10
+
+  app:
+    build: .
+    image: sbom_ot-app:latest   # scripts/ci.ps1 runs the tests inside this image before deploying it
+    restart: unless-stopped   # starts with Docker; also retries if the db is not ready yet
+    environment:
+      DATABASE_URL: postgresql+psycopg://sbom_ot:${POSTGRES_PASSWORD}@db/sbom_ot
+      NVD_API_KEY: ${NVD_API_KEY:-}
+    ports:
+      - "127.0.0.1:8000:8000"   # ponytail: no auth yet, so bound to localhost only
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

@@ -1,0 +1,11 @@
+"""Runtime settings, read once from the environment (docker-compose.yml sets them)."""
+import os
+
+DATABASE_URL = os.getenv("DATABASE_URL", "")  # postgresql+psycopg://user:password@host/db
+NVD_API_KEY = os.getenv("NVD_API_KEY", "")  # used when the NVD source has no key of its own (set in the UI)
+SCHEDULER_ENABLED = os.getenv("SCHEDULER", "on") != "off"  # the tests turn it off
+STATIC_DIR = os.getenv("STATIC_DIR", "static")  # built Svelte UI, copied there by the Dockerfile
+
+HTTP_TIMEOUT = 120  # seconds, every download
+HTTP_USER_AGENT = "sbom_ot"
+SYNC_LOG_DAYS = 90  # sync_log retention
