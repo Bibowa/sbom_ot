@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime, timezone
 
 MODEL_PROPS = ("ordernumber", "model", "mlfb", "partnumber")  # property name suffixes holding an order number
+TAG_PROPS = (":tag", ":devicename", ":ipaddress")  # where the device sits in the plant (PRONETA station name and IP)
 
 
 def parse(doc):
@@ -31,6 +32,8 @@ def _cdx(components):
             "cpe": c.get("cpe", ""),
             "cpe_source": "sbom" if c.get("cpe") else "",
             "licenses": ", ".join(filter(None, lic)),
+            "ref": str(c.get("bom-ref", ""))[:200],
+            "tag": " ".join(filter(None, (next((v for k, v in props.items() if k.endswith(sfx)), "") for sfx in TAG_PROPS)))[:200],
         }
         yield from _cdx(c.get("components", []))  # nested: device -> firmware, modules
 
@@ -44,7 +47,7 @@ def _spdx(p):
         "type": "library", "vendor": "" if supplier == "NOASSERTION" else supplier,
         "name": p.get("name", ""), "version": p.get("versionInfo", ""), "model": "",
         "purl": refs.get("purl", ""), "cpe": cpe, "cpe_source": "sbom" if cpe else "",
-        "licenses": "" if lic == "NOASSERTION" else lic,
+        "licenses": "" if lic == "NOASSERTION" else lic, "ref": p.get("SPDXID", "")[:200], "tag": "",
     }
 
 
@@ -56,7 +59,7 @@ STATE = {"in_triage": "in_triage", "affected": "exploitable", "not_affected": "n
 def export_cdx(release):
     comps, vulns = [], []
     for c in release.components:
-        ref = f"comp-{c.id}"
+        ref = c.ref or f"comp-{c.id}"
         comp = {"type": c.type if c.type in ("application", "firmware", "device", "library", "operating-system") else "library",
                 "bom-ref": ref, "name": c.name, "version": c.version}
         if c.vendor:
@@ -67,8 +70,9 @@ def export_cdx(release):
             comp["cpe"] = c.cpe
         if c.licenses:
             comp["licenses"] = [{"expression": c.licenses}]
-        if c.model:
-            comp["properties"] = [{"name": "sbom_ot:orderNumber", "value": c.model}]
+        props = [{"name": n, "value": v} for n, v in (("sbom_ot:orderNumber", c.model), ("sbom_ot:tag", c.tag)) if v]
+        if props:
+            comp["properties"] = props
         comps.append(comp)
         for f in c.findings:
             a = f.advisory

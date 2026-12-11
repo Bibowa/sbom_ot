@@ -118,7 +118,7 @@
       ['PoC / Exploit', 'Proof of Concept / codice di sfruttamento', 'Codice che dimostra o sfrutta la vulnerabilità; la sua disponibilità pubblica alza molto il rischio (e l\'EPSS).'],
     ]},
     { short: 'sbom_ot', title: "Termini usati in sbom_ot", items: [
-      ['Finding', 'Corrispondenza', "Un'advisory abbinata a un componente di una release. Si fa il triage impostando lo stato: da valutare, affetto, non affetto (con giustificazione), risolto."],
+      ['Finding', 'Corrispondenza', "Un'advisory abbinata a un componente della SBOM di un oggetto (macchina, impianto, software). Si fa il triage impostando lo stato: da valutare, affetto, non affetto (con giustificazione), risolto."],
       ['Matching', 'Abbinamento', "Come un componente viene collegato a un'advisory: cpe (CPE e intervallo di versioni NVD), purl (pacchetto OSV), model (codice d'ordine nei prodotti CSAF), name (nome e versione, ultimo tentativo)."],
       ['Gruppo', 'Fonte con membri', "Fonte che raccoglie molte fonti dello stesso tipo e ne legge l'elenco da sola: CERT@VDE (produttori dell'aggregatore) e OSV (ecosistemi). I membri si attivano singolarmente."],
       ['Watermark', 'Punto di ripresa', "Dove riprende il prossimo download: per NVD la data dell'ultima modifica scaricata, per CSAF la data dell'ultimo documento, per OSV/KEV/EPSS l'ETag del file."],
@@ -136,7 +136,8 @@
   let total = SECTIONS.reduce((n, s) => n + s.items.length, 0)
 </script>
 
-<h1>Glossario della cybersecurity</h1>
+<div class="crumbs">Aiuto</div>
+<div class="page-head"><h1>Glossario della cybersecurity</h1></div>
 <p class="muted">Le sigle che si incontrano nelle fonti, nelle advisory e nelle SBOM, con il significato pratico per
   la gestione delle vulnerabilità dei prodotti OT. {total} voci.</p>
 

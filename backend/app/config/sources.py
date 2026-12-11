@@ -3,6 +3,7 @@ and the fixed set of sources. Sources cannot be added or removed from the UI: th
 
 SOURCE_TYPES = ("nvd", "csaf", "osv", "kev", "euvd_kev", "epss", "hms", "csaf_agg", "osv_group")
 GROUP_TYPES = {"csaf_agg": "csaf", "osv_group": "osv"}  # group type -> type of its members
+ENRICH_TYPES = ("kev", "euvd_kev", "epss")  # enrich CVEs, produce no advisories: no rescan after their sync
 VENDOR_TYPES = ("csaf", "hms")  # advisories with a vendor product list (Advisory.products), see matching.vendor_index
 
 # order of the Fonti page (then by name)

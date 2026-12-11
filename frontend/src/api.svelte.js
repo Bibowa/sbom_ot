@@ -34,6 +34,16 @@ export const epssClass = (e) => (e == null ? '' : e >= 0.1 ? 'epss-hi' : e >= 0.
 
 export const SEVERITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'NONE', 'N.D.']  // N.D.: the source gives no severity
 export const sevClass = (s) => ({ CRITICAL: 'crit', HIGH: 'high', MEDIUM: 'med', LOW: 'low' })[s] ?? ''
+// inventory charts and counters: NONE and missing severities fold into N.D.
+export const SEV_ORDER = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'N.D.']
+export const sevKey = (s) => (SEV_ORDER.includes(s) ? s : 'N.D.')
+export const OPEN = ['in_triage', 'affected']
+// one-hue ordinal ramp (darkest = most severe), validated with the dataviz palette script; N.D. neutral gray
+export const SEV_COLOR = { CRITICAL: '#5c0a16', HIGH: '#9b1c28', MEDIUM: '#d4453f', LOW: '#ec8a80', 'N.D.': '#a3a9b4' }
+export const SEV_LABEL = { CRITICAL: 'Critiche', HIGH: 'Alte', MEDIUM: 'Medie', LOW: 'Basse', 'N.D.': 'N.D.' }
+// inherited risk score as in Dependency-Track: critical 10, high 5, medium 3, low 1, unassigned 5
+const WEIGHT = { CRITICAL: 10, HIGH: 5, MEDIUM: 3, LOW: 1, 'N.D.': 5 }
+export const riskScore = (open = {}) => Object.entries(open).reduce((a, [s, n]) => a + WEIGHT[sevKey(s)] * n, 0)
 
 // sources
 export const SOURCE_TYPES = {
@@ -59,3 +69,11 @@ export const logPill = (st) => ({ ok: 'ok', errore: 'err', 'in corso': 'run', in
 
 // advisory links come from external feeds: never render javascript:/data: hrefs
 export const safeUrl = (u) => (/^https?:\/\//i.test(u ?? '') ? u : undefined)
+
+// device image search: words of the CPE (vendor, product, version), else vendor + name + order number
+export function imageWords(d) {
+  const p = (d.cpe ?? '').split(':')
+  const words = p.length >= 5 ? [p[3], p[4], p[5]] : [d.vendor, d.name, d.model]
+  return words.filter((w) => w && !['*', '-'].includes(w)).map((w) => w.replace(/\\(.)/g, '$1').replaceAll('_', ' ')).join(' ')
+}
+export const imageSearchUrl = (d) => `https://www.google.com/search?udm=2&q=${encodeURIComponent(imageWords(d))}`

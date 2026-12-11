@@ -1,7 +1,7 @@
 """ORM models. The schema itself is owned by the Alembic migrations (backend/migrations)."""
 from datetime import datetime
 
-from sqlalchemy import JSON, Float, ForeignKey, Index, String, Text, UniqueConstraint, text
+from sqlalchemy import JSON, Float, ForeignKey, Index, LargeBinary, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .session import Base, now
@@ -15,7 +15,11 @@ class Product(Base):
     name: Mapped[str] = mapped_column(String(200), unique=True)
     vendor: Mapped[str] = mapped_column(String(200), default="")
     description: Mapped[str] = mapped_column(Text, default="")
+    kind: Mapped[str] = mapped_column(String(20), default="macchina")  # macchina | impianto | software
+    order_ref: Mapped[str] = mapped_column(String(100), default="")  # riferimento commessa
+    notes: Mapped[str] = mapped_column(Text, default="")
     releases: Mapped[list["Release"]] = relationship(back_populates="product", cascade="all, delete-orphan")
+    documents: Mapped[list["ProductDocument"]] = relationship(back_populates="product", cascade="all, delete-orphan")
 
 
 class Release(Base):
@@ -44,8 +48,62 @@ class Component(Base):
     cpe: Mapped[str] = mapped_column(String(500), default="")
     cpe_source: Mapped[str] = mapped_column(String(20), default="")  # sbom | nvd | csaf | manual
     licenses: Mapped[str] = mapped_column(Text, default="")
+    # identity inside the revision (CycloneDX bom-ref, e.g. pn-<MAC> from PRONETA): merging a second SBOM into the
+    # same revision skips the components already there; tag = where it sits in the plant (station name, IP)
+    ref: Mapped[str] = mapped_column(String(200), default="")
+    tag: Mapped[str] = mapped_column(String(200), default="")
+    # catalog device of a `device` component, set by the matching engine (services/devices.py) or by hand
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("device.id", ondelete="SET NULL"), default=None, index=True)
+    device_status: Mapped[str] = mapped_column(String(10), default="")  # "" | auto | manual | review | new | ignored
     release: Mapped[Release] = relationship(back_populates="components")
     findings: Mapped[list["Finding"]] = relationship(back_populates="component", cascade="all, delete-orphan")
+
+
+class Device(Base):
+    """Device catalog (PLC, HMI, switch…) with a photo. `uid` identifies it also without an order number.
+    Linked to the components of the objects through Component.device_id (matching engine: services/devices.py)."""
+    __tablename__ = "device"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uid: Mapped[str] = mapped_column(String(100), unique=True)
+    name: Mapped[str] = mapped_column(String(200))
+    vendor: Mapped[str] = mapped_column(String(200), default="")
+    model: Mapped[str] = mapped_column(String(100), default="", index=True)  # order number / MLFB
+    cpe: Mapped[str] = mapped_column(String(500), default="")  # its words drive the image search in the UI
+    category: Mapped[str] = mapped_column(String(100), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    photo_type: Mapped[str] = mapped_column(String(50), default="")  # "" = no photo
+    photo_at: Mapped[datetime | None] = mapped_column(default=None)  # cache-buster of the photo URL
+    photo: Mapped[bytes | None] = mapped_column(LargeBinary, default=None, deferred=True)
+
+
+# ---------------------------------------------------------------- documents of the inventory objects
+
+
+class DocType(Base):
+    """A document an object may need (manual, declaration of conformity, …), with an optional template.
+    Files live in the database (bytea): the DB backup covers them."""
+    __tablename__ = "doc_type"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), unique=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    template_name: Mapped[str] = mapped_column(String(300), default="")  # "" = no template
+    template_type: Mapped[str] = mapped_column(String(200), default="")
+    template: Mapped[bytes | None] = mapped_column(LargeBinary, default=None, deferred=True)
+
+
+class ProductDocument(Base):
+    """A document required by an object; file_name "" until the filled-in document is uploaded."""
+    __tablename__ = "product_document"
+    __table_args__ = (UniqueConstraint("product_id", "doc_type_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("product.id"), index=True)
+    doc_type_id: Mapped[int] = mapped_column(ForeignKey("doc_type.id"), index=True)
+    file_name: Mapped[str] = mapped_column(String(300), default="")
+    content_type: Mapped[str] = mapped_column(String(200), default="")
+    data: Mapped[bytes | None] = mapped_column(LargeBinary, default=None, deferred=True)
+    uploaded_at: Mapped[datetime | None] = mapped_column(default=None)
+    product: Mapped[Product] = relationship(back_populates="documents")
+    doc_type: Mapped[DocType] = relationship()
 
 
 # ---------------------------------------------------------------- vulnerability sources (mirrored)
@@ -185,5 +243,7 @@ class Finding(Base):
     status: Mapped[str] = mapped_column(String(20), default="in_triage")
     justification: Mapped[str] = mapped_column(Text, default="")
     updated_at: Mapped[datetime] = mapped_column(default=now, onupdate=now)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+    resolved_at: Mapped[datetime | None] = mapped_column(default=None)  # set when the status leaves OPEN_STATUSES
     component: Mapped[Component] = relationship(back_populates="findings")
     advisory: Mapped[Advisory] = relationship()

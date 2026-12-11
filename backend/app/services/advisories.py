@@ -136,5 +136,6 @@ def detail(s, a):
         "packages": [row(p) | {"versions": p.versions[:100], "n_versions": len(p.versions)} for p in pkgs],
         "related": [brief(x, src, infos) for x, src in related],
         "findings": [{"id": f.id, "status": f.status, "matched_by": f.matched_by, "justification": f.justification,
-                      "component": f"{c.name} {c.version}".strip(), "release_id": r.id,
+                      "component": f"{c.name} {c.version}".strip(), "component_id": c.id,
+                      "release_id": r.id, "product_id": p.id,
                       "release": f"{p.name} v{r.version}"} for f, c, r, p in fs]}

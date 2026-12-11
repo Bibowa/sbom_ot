@@ -5,9 +5,10 @@ from datetime import timedelta
 from sqlalchemy import delete, select, update
 
 from ..config.settings import SYNC_LOG_DAYS
-from ..config.sources import GROUP_TYPES
+from ..config.sources import ENRICH_TYPES, GROUP_TYPES
 from ..db import Session, Source, SyncLog, now
 from ..feeds import csaf, http, osv
+from ..services.scan import scan_latest
 from .store import progress
 from .tasks import SYNC
 
@@ -152,11 +153,24 @@ def run(source_id):
         http.notify, current["id"] = None, None
     if pace := http.pace_summary():  # requests and throttling per host, kept in the sync log
         values["message"] = f"{values['message']} · {pace}"[:4000]
+    if values["status"] == "ok" and src.type not in ENRICH_TYPES:
+        values["message"] = f"{values['message']} · {rescan()}"[:4000]
     _save(source_id, values, schedule=src.parent_id is None)
     with Session() as s:
         s.execute(update(SyncLog).where(SyncLog.id == log.id)
                   .values(ended_at=now(), status=values["status"], message=values["message"]))
         s.commit()
+
+
+def rescan():
+    """New advisories may hit components already in the inventory: rescan the newest revision of every object."""
+    try:
+        with Session() as s:
+            n, new = scan_latest(s)
+        return f"riscansione inventario: {n} oggetti, {new} nuove corrispondenze"
+    except Exception as e:  # the sync itself went fine: report, do not fail it
+        traceback.print_exc()
+        return f"riscansione inventario fallita: {type(e).__name__}: {e}"
 
 
 def is_running(source_id):

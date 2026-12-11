@@ -66,6 +66,9 @@ OSV = {"id": "GHSA-462w-v97r-4m45", "summary": "Jinja2 sandbox escape", "aliases
                      "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "2.10.1"}]}]}]}
 
 # ---- parsers & helpers
+import runpy  # noqa: E402
+runpy.run_module("app.services.devices", run_name="__main__")  # device matching rules
+runpy.run_module("app.services.proneta", run_name="__main__")  # PRONETA scans merge
 fmt, comps = sbom.parse(CDX)
 assert fmt == "CycloneDX 1.5" and [c["name"] for c in comps] == ["PFC200", "PFC firmware", "openssl", "Jinja2"]
 assert comps[0]["model"] == "750-8212" and comps[0]["vendor"] == "WAGO GmbH"
@@ -244,6 +247,8 @@ with TestClient(app) as cli:
         ("openssl 3.0.1", "CVE-2022-0778"): "cpe",           # 3.0.1 in [3.0.0, 3.0.2)
         ("Jinja2 2.4.1", "GHSA-462w-v97r-4m45"): "purl"}     # 2.4.1 < 2.10.1
     assert cli.post(f"/api/releases/{rid}/scan").json()["new"] == 0  # idempotent
+    pf = cli.get("/api/portfolio/findings").json()  # latest revision of every object
+    assert {(f["component"], f["advisory"]["id"]) for f in pf} >= set(fs) and all(f["product"] and f["kind"] for f in pf)
 
     # version outside range -> no match; disabled source -> no match
     CDX["components"][1].update(version="3.0.8", cpe="cpe:2.3:a:openssl:openssl:3.0.8:*:*:*:*:*:*:*")
@@ -265,6 +270,168 @@ with TestClient(app) as cli:
     v = next(v for v in cli.get(f"/api/releases/{rid}/export").json()["vulnerabilities"] if v["id"] == "CVE-2022-0778")
     assert v["analysis"] == {"state": "not_affected", "detail": "code not reachable"}
     assert v["ratings"][0] == {"method": "CVSSv31", "severity": "high", "score": 7.5, "vector": "CVSS:3.1/X"}
+
+    # inventory object page: fields, summaries, component detail, resolution timestamps
+    assert cli.put(f"/api/products/{pid}", json={"name": "Macchina A", "kind": "astronave"}).status_code == 400
+    upd = cli.put(f"/api/products/{pid}", json={"name": "Macchina A", "kind": "impianto", "order_ref": "C-2026-01",
+                                                "notes": "linea 1"}).json()
+    assert (upd["kind"], upd["order_ref"], upd["notes"]) == ("impianto", "C-2026-01", "linea 1")
+
+    # documents: types + template, required per object, upload/download of the filled-in file
+    man = cli.post("/api/doc-types", json={"name": "Manuale d'uso"}).json()["id"]
+    dc = cli.post("/api/doc-types", json={"name": "Dichiarazione CE"}).json()["id"]
+    assert cli.post("/api/doc-types", json={"name": "Manuale d'uso"}).status_code == 409
+    cli.post(f"/api/doc-types/{dc}/template", files={"file": ("dich ce.docx", b"TPL", "application/msword")})
+    t = cli.get(f"/api/doc-types/{dc}/template")
+    assert t.content == b"TPL" and "dich%20ce.docx" in t.headers["content-disposition"]
+    assert cli.put(f"/api/products/{pid}", json={"name": "Macchina A", "kind": "impianto", "documents": [999]}).status_code == 400
+    cli.put(f"/api/products/{pid}", json={"name": "Macchina A", "kind": "impianto", "order_ref": "C-2026-01",
+                                          "notes": "linea 1", "documents": [man, dc]})
+    assert cli.get(f"/api/products/{pid}/documents/{dc}").status_code == 404  # required, not uploaded yet
+    cli.post(f"/api/products/{pid}/documents/{dc}", files={"file": ("ce firmata.pdf", b"PDF", "application/pdf")})
+    assert cli.get(f"/api/products/{pid}/documents/{dc}").content == b"PDF"
+    docs = {d["name"]: d for d in cli.get(f"/api/products/{pid}").json()["documents"]}
+    assert docs["Dichiarazione CE"]["file_name"] == "ce firmata.pdf" and not docs["Manuale d'uso"]["file_name"]
+    assert docs["Dichiarazione CE"]["template_name"] == "dich ce.docx"
+    assert cli.delete(f"/api/doc-types/{dc}").status_code == 409  # an object holds its file
+    cli.put(f"/api/products/{pid}", json={"name": "Macchina A", "kind": "impianto", "order_ref": "C-2026-01",
+                                          "notes": "linea 1"})  # no documents key: they stay
+    assert len(cli.get(f"/api/products/{pid}").json()["documents"]) == 2
+    assert {t["id"]: t["uses"] for t in cli.get("/api/doc-types").json()} == {man: 1, dc: 1}
+    assert next(p for p in cli.get("/api/products").json() if p["id"] == pid)["documents"] == {"required": 2, "uploaded": 1}
+    cli.delete(f"/api/products/{pid}/documents/{dc}/file")
+    assert cli.delete(f"/api/doc-types/{dc}").status_code == 200
+    assert [d["name"] for d in cli.get(f"/api/products/{pid}").json()["documents"]] == ["Manuale d'uso"]
+    tmp = cli.post("/api/products", json={"name": "Temp", "documents": [man]}).json()["id"]
+    cli.post(f"/api/products/{tmp}/documents/{man}", files={"file": ("m.pdf", b"M")})
+    assert cli.delete(f"/api/products/{tmp}").status_code == 200  # its documents go with it
+
+    # PRONETA tool: two scans -> one SBOM; a second scan merged into the same revision adds only new devices
+    head = "sep=;\n\"Online Topology\"\n#;Name;Device Type;IP Address;Subnet Mask;MAC Address;Role;IO Controller;Vendor;Order Number;Firmware\n"
+    scan1 = head + "1;plc;CPU 1516;10.0.0.1;255.0.0.0;28:63:36:AA:00:01;Controller;;Siemens AG;6ES7516-3AN02-0AB0;V3.0.1\n"
+    scan2 = scan1 + "2;plc;CPU 1516;10.0.0.1;255.0.0.0;28:63:36:AA:00:02;Controller;;Siemens AG;6ES7516-3AN02-0AB0;V3.0.1\n"
+    res = cli.post("/api/tools/proneta", files=[("files", ("s1.csv", scan1.encode())), ("files", ("s2.csv", scan2.encode()))]).json()
+    assert len(res["devices"]) == 2 and res["devices"][0]["scans"] == ["s1.csv", "s2.csv"], res["devices"]
+    assert cli.post("/api/tools/proneta", files=[("files", ("x.csv", b"a;b"))]).status_code == 400
+    pn = cli.post("/api/products", json={"name": "Linea PN"}).json()["id"]
+    one = cli.post("/api/tools/proneta", files=[("files", ("s1.csv", scan1.encode()))]).json()["bom"]
+    up = lambda bom, **kw: cli.post(f"/api/products/{pn}/releases", data={"version": "r1", **kw}, files={"file": ("b.json", json.dumps(bom))})
+    assert up(one).json()["added"] == 2                                      # device + firmware
+    assert up(res["bom"]).status_code == 409                                 # same revision without merge
+    m = up(res["bom"], merge="true").json()
+    assert (m["added"], m["skipped"], m["components"]) == (2, 2, 4), m       # only the second CPU (+ firmware)
+    cs = cli.get(f"/api/releases/{m['id']}").json()["components"]
+    assert {c["ref"] for c in cs} >= {"pn-286336AA0001", "pn-286336AA0002"} and all(c["tag"] == "plc 10.0.0.1" for c in cs)
+    assert cli.delete(f"/api/products/{pn}").status_code == 200
+
+    # device catalog + matching engine (rules: services/devices.py, self-check there)
+    pfcs = lambda: [c for r in (rid, rid2) for c in cli.get(f"/api/releases/{r}").json()["components"] if c["name"] == "PFC200"]
+    assert {(c["device_status"], c["device_id"]) for c in pfcs()} == {("new", None)}  # imported with an empty catalog
+    rv = cli.get("/api/device-review").json()
+    assert {x["component"] for x in rv} == {"PFC200"} and rv[0]["candidates"] == []
+    dev = cli.post("/api/devices", json={"name": "PFC200", "vendor": "WAGO", "model": "750-8212",
+                                         "cpe": "cpe:2.3:h:wago:pfc200:-:*:*:*:*:*:*:*"}).json()
+    assert dev["uid"] == "750-8212"
+    assert {(c["device_status"], c["device_id"]) for c in pfcs()} == {("auto", dev["id"])}  # pending ones resolved
+    assert cli.get("/api/device-review").json() == []
+    assert cli.post("/api/devices", json={"name": "Altro", "uid": "750-8212"}).status_code == 409
+    assert cli.post("/api/devices", json={"name": " "}).status_code == 400
+    hmi = cli.post("/api/devices", json={"name": "Pannello HMI-01", "vendor": "Tecnip"}).json()
+    assert hmi["uid"] == "TECNIP-PANNELLO-HMI-01"  # no order number: generated identifier
+    did = dev["id"]
+    assert cli.post(f"/api/devices/{did}/photo", files={"file": ("x.svg", b"<svg/>", "image/svg+xml")}).status_code == 400
+    assert cli.get(f"/api/devices/{did}/photo").status_code == 404
+    assert cli.post(f"/api/devices/{did}/photo", files={"file": ("p.png", b"PNG", "image/png")}).json()["photo_at"]
+    ph = cli.get(f"/api/devices/{did}/photo")
+    assert ph.content == b"PNG" and ph.headers["content-type"] == "image/png" and ph.headers["x-content-type-options"] == "nosniff"
+    det = cli.get(f"/api/devices/{did}").json()
+    assert det["cpe"].startswith("cpe:2.3:h:wago") and "photo" not in det
+    assert {u["product_id"] for u in det["used_in"]} == {pid} and len(det["used_in"]) == 2
+    # a link, not a lookup: it stays when the device's order number changes
+    cli.put(f"/api/devices/{did}", json={"name": "PFC200", "vendor": "WAGO", "model": "", "uid": "750-8212"})
+    assert len(cli.get(f"/api/devices/{did}").json()["used_in"]) == 2
+    # device components added by hand: identifier as code, similar name, new (twice)
+    add = lambda name, model="": cli.post(f"/api/releases/{rid}/components", json={
+        "type": "device", "name": name, "vendor": "Tecnip", "model": model}).json()["id"]
+    a1, a2, a3, a4 = add("HMI linea B", "tecnip-pannello-hmi-01"), add("Pannello HMI-02"), add("Moxa NPort 5150"), add("Moxa NPort 5150")
+    comp = lambda cid: cli.get(f"/api/components/{cid}").json()
+    assert (comp(a1)["device_id"], comp(a2)["device_status"], comp(a3)["device_status"]) == (hmi["id"], "review", "new")
+    rv = {x["component_id"]: x for x in cli.get("/api/device-review").json()}
+    assert set(rv) == {a2, a3, a4} and rv[a2]["candidates"][0]["id"] == hmi["id"] and "simile" in rv[a2]["candidates"][0]["reason"]
+    assert cli.post("/api/device-review/create-new").json() == {"created": 1}  # the second Moxa joins the first
+    assert comp(a3)["device_id"] == comp(a4)["device_id"] and (comp(a3)["device_status"], comp(a4)["device_status"]) == ("manual", "auto")
+    cli.put(f"/api/components/{a2}/device", json={"action": "link", "device_id": hmi["id"]})
+    assert (comp(a2)["device_id"], comp(a2)["device_status"]) == (hmi["id"], "manual")
+    cli.put(f"/api/components/{a2}/device", json={"action": "ignore"})
+    assert (comp(a2)["device_id"], comp(a2)["device_status"]) == (None, "ignored")
+    assert cli.put(f"/api/components/{a2}/device", json={"action": "x"}).status_code == 400
+    assert cli.get("/api/device-review").json() == []
+    # deleting a device gives its components back to the engine
+    cli.delete(f"/api/devices/{comp(a3)['device_id']}")
+    assert comp(a3)["device_status"] == comp(a4)["device_status"] == "new"
+    # create from a component: linked to it, CPE without version
+    nd = cli.post(f"/api/components/{a3}/device").json()
+    assert nd["created"] and comp(a3)["device_id"] == nd["id"] and "Macchina A" in nd["description"]
+    again = cli.post(f"/api/components/{a3}/device").json()
+    assert not again["created"] and again["id"] == nd["id"]
+    oss = next(c for c in cli.get(f"/api/releases/{rid}").json()["components"] if c["name"] == "openssl")
+    assert cli.post(f"/api/components/{oss['id']}/device").json()["cpe"] == "cpe:2.3:a:openssl:openssl"  # version dropped
+    for cid in (a1, a2, a3, a4):
+        cli.delete(f"/api/components/{cid}")
+    for d in cli.get("/api/devices").json():
+        cli.delete(f"/api/devices/{d['id']}")
+    assert cli.get("/api/devices").json() == [] and {c["device_status"] for c in pfcs()} == {"new"}
+    det = cli.get(f"/api/products/{pid}").json()
+    r1 = next(r for r in det["releases"] if r["id"] == rid)
+    assert r1["components"] == len(CDX["components"]) + 1 and r1["resolved"] == 1 and sum(r1["open"].values()) == 3, r1
+    comp = cli.get(f"/api/components/{fs[('openssl 3.0.1', 'CVE-2022-0778')]['component_id']}").json()
+    assert comp["product"]["id"] == pid and [f["advisory"]["id"] for f in comp["findings"]] == ["CVE-2022-0778"]
+    f0 = comp["findings"][0]
+    assert f0["created_at"] and f0["resolved_at"]
+    cli.put(f"/api/findings/{fid}", json={"status": "affected"})
+    assert cli.get(f"/api/components/{f0['component_id']}").json()["findings"][0]["resolved_at"] is None
+    cli.put(f"/api/findings/{fid}", json={"status": "not_affected", "justification": "code not reachable"})
+    oc = next(c for c in cli.get(f"/api/releases/{rid}").json()["components"] if c["name"] == "openssl")
+    assert oc["findings"] == 1 and oc["open_findings"] == 0
+    # identifiers edited -> that component alone is rescanned: a firmware without CPE gets the NVD hit once it has one
+    fw = next(c for c in cli.get(f"/api/releases/{rid2}").json()["components"] if c["name"] == "openssl")
+    status_before = cli.get(f"/api/releases/{rid2}").json()["scan_status"]
+    res = cli.put(f"/api/components/{fw['id']}", json={"cpe": "cpe:2.3:a:openssl:openssl:3.0.1:*:*:*:*:*:*:*"}).json()
+    assert res["new_findings"] == 1, res  # 3.0.1 is in CVE-2022-0778's range
+    # every field is editable; the CPE version follows the component's, untriaged findings that no longer match go
+    cli.put(f"/api/components/{fw['id']}", json={"version": "3.0.1"})  # CPE (3.0.1) already says so: unchanged
+    res = cli.put(f"/api/components/{fw['id']}", json={"version": "3.0.2", "vendor": "OpenSSL", "tag": "srv-01"}).json()
+    assert res["cpe"].split(":")[5] == "3.0.2" and res["removed_findings"] == 1 and (res["vendor"], res["tag"]) == ("OpenSSL", "srv-01"), res
+    assert cli.put(f"/api/components/{fw['id']}", json={"version": fw["version"], "vendor": fw["vendor"], "tag": "",
+                                                          "cpe": "cpe:2.3:a:openssl:openssl:3.0.1:*:*:*:*:*:*:*"}).json()["new_findings"] == 1
+    assert cli.put(f"/api/components/{fw['id']}", json={"name": " "}).status_code == 400
+    assert cli.get(f"/api/releases/{rid2}").json()["scan_status"] == status_before  # revision status untouched
+    # component added by hand: validated, matched at once, exported, removable
+    assert cli.post(f"/api/releases/{rid2}/components", json={"name": " "}).status_code == 400
+    assert cli.post(f"/api/releases/{rid2}/components", json={"name": "x", "cpe": "openssl"}).status_code == 400
+    sug = cli.get("/api/cpe-suggestions", params={"name": "PFC200", "model": "750-8212"}).json()
+    assert sug[0]["cpe"] == "cpe:2.3:o:wago:pfc_firmware", sug
+    man = cli.post(f"/api/releases/{rid2}/components", json={"type": "library", "name": "openssl", "version": "3.0.1",
+                                                             "cpe": "cpe:2.3:a:openssl:openssl"}).json()
+    assert man["cpe"] == "cpe:2.3:a:openssl:openssl:3.0.1:*:*:*:*:*:*:*" and man["cpe_source"] == "manual"
+    assert man["new_findings"] == 1, man
+    assert any(c.get("cpe") == man["cpe"] for c in cli.get(f"/api/releases/{rid2}/export").json()["components"])
+    cli.delete(f"/api/components/{man['id']}")
+    assert cli.get(f"/api/components/{man['id']}").status_code == 404
+    # automatic CPE: NVD configurations in the mirror (name + vendor), vendor advisories (order number), nothing
+    add = lambda **kw: cli.post(f"/api/releases/{rid2}/components", json={"type": "library"} | kw).json()["id"]
+    a1 = add(name="OpenSSL", vendor="OpenSSL Project", version="3.0.1")
+    out = cli.post(f"/api/components/{a1}/cpe-auto").json()
+    assert out["status"] == "assigned" and out["cpe_source"] == "auto:nvd" and out["new_findings"] == 1, out
+    assert out["cpe"] == "cpe:2.3:a:openssl:openssl:3.0.1:*:*:*:*:*:*:*"
+    assert cli.post(f"/api/components/{a1}/cpe-auto").json()["status"] == "skipped"
+    a2 = add(type="device", name="PFC200", model="750-8212", version="04.02.13")
+    out = cli.post(f"/api/components/{a2}/cpe-auto").json()
+    assert out["status"] == "assigned" and out["cpe_source"] == "auto:csaf", out
+    assert out["cpe"].startswith("cpe:2.3:o:wago:pfc_firmware:04.02.13:")
+    assert cli.post(f"/api/components/{add(name='Qwertyuiop')}/cpe-auto").json()["status"] == "none"
+    for x in (a1, a2):
+        cli.delete(f"/api/components/{x}")
 
     # advisories page
     lst = cli.get("/api/advisories", params={"category": "CERT@VDE"}).json()
@@ -383,6 +550,7 @@ with Session() as s:
     src, wago = s.get(Source, sid), s.get(Source, ids["WAGO"])
     assert sorted(calls) == ["WAGO", "ifm"] and src.status == "ok" and src.next_run_at, (calls, src.message)
     assert src.message.startswith("2 membri attivi: 2 ok"), src.message
+    assert "riscansione inventario: 1 oggetti" in src.message, src.message  # new advisories -> inventory rescanned
     assert wago.status == "ok" and wago.watermark == "wm" and wago.next_run_at is None
     assert s.get(Source, ids["Weidmueller"]).status == "ok"  # disabled member untouched
 assert scheduler.due_source() is None

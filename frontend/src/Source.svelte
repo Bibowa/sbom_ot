@@ -55,7 +55,7 @@
 
 {#if s}
   {@const [cls, label] = sourcePill(s)}
-  <div class="crumbs"><a href="#/sources">Fonti</a>{#if s.parent} › <a href={`#/source/${s.parent.id}`}>{s.parent.name}</a>{/if} › {s.name}</div>
+  <div class="crumbs">Amministrazione › <a href="#/sources">Fonti</a>{#if s.parent} › <a href={`#/source/${s.parent.id}`}>{s.parent.name}</a>{/if} › {s.name}</div>
   <h1>{s.name} <span class="pill {cls}">{label}</span>{#if !s.enabled}<span class="pill">disabilitata</span>{/if}</h1>
   <p class="muted">{SOURCE_TYPES[s.type] ?? s.type}{s.category ? ` · ${s.category}` : ''}
     {#if s.parent && !s.parent.enabled} · <span class="err">il gruppo «{s.parent.name}» è disabilitato: questa fonte non viene usata</span>{/if}</p>

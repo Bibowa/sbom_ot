@@ -34,7 +34,8 @@
   load()
 </script>
 
-<h1>Fonti</h1>
+<div class="crumbs">Amministrazione</div>
+<div class="page-head"><h1>Fonti</h1></div>
 <p class="muted">Le fonti sono fisse: si modificano dalla loro pagina (clic sul nome). I <strong>gruppi</strong>
   (CERT@VDE, OSV) raccolgono molti produttori o ecosistemi: nella pagina del gruppo scegli quali membri attivare.
   Lo scheduler aggiorna una fonte alla volta quando scade il suo intervallo; le fonti disabilitate non entrano

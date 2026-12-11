@@ -252,3 +252,6 @@ Thumbs.db
 *.db
 /test
 /scripts
+
+# vscode
+/.vscode

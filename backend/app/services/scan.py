@@ -4,7 +4,7 @@ from collections import defaultdict
 from sqlalchemy import select
 
 from ..config.sources import VENDOR_TYPES
-from ..db import Advisory, AdvisoryCpe, AdvisoryPkg, Component, Finding, Source, active_source_ids, now
+from ..db import Advisory, AdvisoryCpe, AdvisoryPkg, Component, Finding, Product, Source, active_source_ids, now
 from ..feeds import nvd
 from ..matching import cpe
 from ..matching.purl import purl_key
@@ -19,10 +19,12 @@ def vendor_index(s, active=None):
     return VendorIndex(s.scalars(select(Advisory).join(Source).where(Source.id.in_(active), Source.type.in_(VENDOR_TYPES))))
 
 
-def scan(s, r):
-    """Match the components of release r against the local mirror of the enabled sources: NVD (cpe + version
-    ranges), OSV (purl + versions), vendor advisories (cpe, order number, name). Adds the new findings."""
-    comps = r.components
+def scan(s, r, comps=None, prune=False):
+    """Match the components of release r (or only `comps` of it) against the local mirror of the enabled sources:
+    NVD (cpe + version ranges), OSV (purl + versions), vendor advisories (cpe, order number, name). Adds the new findings.
+    prune: after a component was edited, drop its untriaged findings that no longer match (triaged ones are kept)."""
+    only = comps is not None
+    comps = r.components if comps is None else comps
     hits = {}  # (component id, advisory pk) -> matched_by
 
     active = active_source_ids(s)  # enabled sources whose group (if any) is enabled too
@@ -58,9 +60,24 @@ def scan(s, r):
                              .where(Component.release_id == r.id)).all())
     new = [Finding(component_id=c, advisory_pk=a, matched_by=how) for (c, a), how in hits.items() if (c, a) not in existing]
     s.add_all(new)
-    r.scan_status = f"{now():%Y-%m-%d %H:%M} UTC · {len(hits)} corrispondenze, {len(new)} nuove"
+    pruned = 0
+    if prune:
+        for c in comps:
+            for f in list(c.findings):
+                if (c.id, f.advisory_pk) not in hits and f.status == "in_triage":
+                    s.delete(f)
+                    pruned += 1
+    if not only:  # a single component's rescan does not describe the whole revision
+        r.scan_status = f"{now():%Y-%m-%d %H:%M} UTC · {len(hits)} corrispondenze, {len(new)} nuove"
     s.commit()
-    return {"matches": len(hits), "new": len(new), "scan_status": r.scan_status}
+    return {"matches": len(hits), "new": len(new), "pruned": pruned, "scan_status": r.scan_status}
+
+
+def scan_latest(s):
+    """Rescan the newest SBOM revision of every inventory object, e.g. after a sync brought new advisories.
+    Returns (revisions scanned, new findings)."""
+    latest = [max(p.releases, key=lambda r: r.created_at) for p in s.scalars(select(Product)) if p.releases]
+    return len(latest), sum(scan(s, r)["new"] for r in latest)
 
 
 def cpe_suggestions(s, c):

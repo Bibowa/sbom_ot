@@ -1,10 +1,10 @@
 """Persistence: engine and session (session.py), ORM models (models.py), startup (setup.py), shared queries."""
 from .models import (OPEN_STATUSES, STATUSES, Advisory, AdvisoryCpe, AdvisoryCve, AdvisoryPkg, Component, CveInfo,
-                     Finding, Product, Release, Source, SyncLog)
+                     Device, DocType, Finding, Product, ProductDocument, Release, Source, SyncLog)
 from .queries import active_source_ids, family
 from .session import Base, Session, engine, now
 from .setup import init_db
 
 __all__ = ["OPEN_STATUSES", "STATUSES", "Advisory", "AdvisoryCpe", "AdvisoryCve", "AdvisoryPkg", "Component", "CveInfo",
-           "Finding", "Product", "Release", "Source", "SyncLog", "active_source_ids", "family", "Base", "Session",
+           "Device", "DocType", "Finding", "Product", "ProductDocument", "Release", "Source", "SyncLog", "active_source_ids", "family", "Base", "Session",
            "engine", "now", "init_db"]

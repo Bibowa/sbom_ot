@@ -9,7 +9,7 @@
 </script>
 
 {#if a}
-  <p><a href="#/advisories">← Vulnerabilità</a></p>
+  <div class="crumbs"><a href="#/advisories">Vulnerabilità</a> › {a.id}</div>
   <h1>{a.id} <span class="badge {sevClass(a.severity)}">{a.severity || 'n.d.'}{a.cvss != null ? ` ${a.cvss}` : ''}</span></h1>
   <p><strong>{a.title}</strong></p>
 
@@ -59,9 +59,9 @@
   <h2>Componenti dell'inventario colpiti ({a.findings.length})</h2>
   {#if a.findings.length}
     <table>
-      <thead><tr><th>Prodotto / versione</th><th>Componente</th><th>Match</th><th>Stato</th><th>Giustificazione</th></tr></thead>
+      <thead><tr><th>Oggetto / revisione</th><th>Componente</th><th>Match</th><th>Stato</th><th>Giustificazione</th></tr></thead>
       <tbody>{#each a.findings as f (f.id)}
-        <tr><td><a href={`#/release/${f.release_id}`}>{f.release}</a></td><td>{f.component}</td><td>{f.matched_by}</td><td>{f.status}</td><td>{f.justification}</td></tr>
+        <tr><td><a href={`#/product/${f.product_id}/${f.release_id}`}>{f.release}</a></td><td><a href={`#/component/${f.component_id}`}>{f.component}</a></td><td>{f.matched_by}</td><td>{f.status}</td><td>{f.justification}</td></tr>
       {/each}</tbody>
     </table>
   {:else}<p class="muted">Nessun componente colpito nelle release scansionate.</p>{/if}
