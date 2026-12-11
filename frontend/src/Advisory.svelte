@@ -1,0 +1,101 @@
+<script>
+  import { api, when, sevClass, safeUrl, epssText, epssClass, euvdUrl } from './api.svelte.js'
+
+  let { pk } = $props()
+  let a = $state(null)
+
+  ;(async () => { a = await api(`/advisories/${pk}`) })()
+  const range = (c) => [c.si && `≥ ${c.si}`, c.se && `> ${c.se}`, c.ei && `≤ ${c.ei}`, c.ee && `< ${c.ee}`].filter(Boolean).join(', ')
+</script>
+
+{#if a}
+  <div class="crumbs"><a href="#/advisories">Vulnerabilità</a> › {a.id}</div>
+  <h1>{a.id} <span class="badge {sevClass(a.severity)}">{a.severity || 'n.d.'}{a.cvss != null ? ` ${a.cvss}` : ''}</span></h1>
+  <p><strong>{a.title}</strong></p>
+
+  {#if a.kev || a.eukev || a.epss != null || a.euvd_ids.length}
+    <section class="card" style={a.kev || a.eukev ? 'border-left:4px solid #4a0d67' : ''}>
+      <h3>Priorità di sfruttamento</h3>
+      <dl>
+        {#each a.cve_info as i (i.cve)}
+          <dt>{i.cve}</dt>
+          <dd>
+            {#if i.kev_added}<span class="badge kev">KEV</span> sfruttata attivamente, in catalogo CISA dal {i.kev_added}, scadenza {i.kev_due}
+              {#if i.kev_ransomware}<span class="badge epss-hi">usata in ransomware</span>{/if}
+              {#if i.kev_action}<div class="muted">{i.kev_action}</div>{/if}
+            {/if}
+            {#if i.euvd_sources.includes('eukev')}<div><span class="badge eukev">EU KEV</span> sfruttata attivamente secondo ENISA, in elenco dal {i.euvd_added}</div>
+            {:else if i.euvd_added}<div class="muted">nel dump KEV di ENISA dal {i.euvd_added} (da CISA KEV)</div>{/if}
+            {#if i.euvd_id}<div class="muted">EUVD: <a href={euvdUrl(i.euvd_id)} target="_blank" rel="noreferrer">{i.euvd_id}</a></div>{/if}
+            {#if i.epss != null}<div>EPSS <span class="badge {epssClass(i.epss)}">{epssText(i.epss)}</span>
+              <span class="muted">probabilità di sfruttamento nei prossimi 30 giorni · percentile {Math.round(i.epss_pct * 100)}</span></div>{/if}
+          </dd>
+        {/each}
+      </dl>
+    </section>
+  {/if}
+
+  <section class="card">
+    <dl>
+      <dt>Fonte</dt><dd>{#if a.group_id}<a href={`#/source/${a.group_id}`}>{a.group}</a> › {/if}<a href={`#/source/${a.source_id}`}>{a.source}</a>
+        <span class="muted">({a.source_type.toUpperCase()} · {a.category})</span></dd>
+      <dt>Link</dt><dd>{#if a.url}<a href={safeUrl(a.url)} target="_blank" rel="noreferrer">{a.url}</a>{/if}</dd>
+      {#if a.cves.length}<dt>CVE</dt><dd>{a.cves.join(', ')}</dd>{/if}
+      {#if a.cwes.length}<dt>CWE</dt><dd>{#each a.cwes as c, i}{i ? ', ' : ''}<a href={`https://cwe.mitre.org/data/definitions/${c.slice(4)}.html`} target="_blank" rel="noreferrer">{c}</a>{/each}</dd>{/if}
+      {#if a.vector}<dt>Vettore</dt><dd><code>{a.vector}</code></dd>{/if}
+      <dt>Pubblicato</dt><dd>{when(a.published)}</dd>
+      <dt>Modificato</dt><dd>{when(a.modified)}</dd>
+    </dl>
+  </section>
+
+  {#if a.description && a.description !== a.title}<h2>Descrizione</h2><pre>{a.description}</pre>{/if}
+  {#if a.remediation}<h2>Rimedio indicato dal produttore</h2><pre>{a.remediation}</pre>{/if}
+
+  {#if a.related.length}
+    <h2>Stessa vulnerabilità in altre fonti</h2>
+    <ul>{#each a.related as r (r.pk)}<li><a href={`#/advisory/${r.pk}`}>{r.id}</a> <span class="badge {sevClass(r.severity)}">{r.severity || 'N.D.'} {r.cvss ?? ''}</span> <span class="muted">{r.source}</span></li>{/each}</ul>
+  {/if}
+
+  <h2>Componenti dell'inventario colpiti ({a.findings.length})</h2>
+  {#if a.findings.length}
+    <table>
+      <thead><tr><th>Oggetto / revisione</th><th>Componente</th><th>Match</th><th>Stato</th><th>Giustificazione</th></tr></thead>
+      <tbody>{#each a.findings as f (f.id)}
+        <tr><td><a href={`#/product/${f.product_id}/${f.release_id}`}>{f.release}</a></td><td><a href={`#/component/${f.component_id}`}>{f.component}</a></td><td>{f.matched_by}</td><td>{f.status}</td><td>{f.justification}</td></tr>
+      {/each}</tbody>
+    </table>
+  {:else}<p class="muted">Nessun componente colpito nelle release scansionate.</p>{/if}
+
+  {#if a.cpe_matches.length}
+    <h2>Configurazioni vulnerabili (CPE)</h2>
+    <table>
+      <thead><tr><th>CPE</th><th>Versione</th><th>Intervallo</th></tr></thead>
+      <tbody>{#each a.cpe_matches as c (c.id)}<tr><td><code>{c.base}</code></td><td>{c.version}</td><td>{range(c)}</td></tr>{/each}</tbody>
+    </table>
+  {/if}
+
+  {#if a.packages.length}
+    <h2>Pacchetti colpiti</h2>
+    <table>
+      <thead><tr><th>Pacchetto</th><th>Intervalli (introdotto → corretto / ultimo colpito)</th><th>Versioni elencate</th></tr></thead>
+      <tbody>{#each a.packages as p (p.id)}
+        <tr><td><code>{p.key}</code></td>
+          <td>{#each p.ranges as [i, fx, last]}<div>{i} → {fx || (last ? `≤ ${last}` : '…')}</div>{/each}</td>
+          <td class="muted">{p.versions.join(', ')}{p.n_versions > p.versions.length ? ` … (${p.n_versions})` : ''}</td></tr>
+      {/each}</tbody>
+    </table>
+  {/if}
+
+  {#if a.products.length}
+    <h2>Prodotti indicati nell'advisory CSAF</h2>
+    <table>
+      <thead><tr><th>Codice d'ordine</th><th>CPE</th><th>Nome (normalizzato)</th></tr></thead>
+      <tbody>{#each a.products.slice(0, 300) as p}<tr><td>{p.m}</td><td><code>{p.c}</code></td><td class="muted">{p.n}</td></tr>{/each}</tbody>
+    </table>
+  {/if}
+
+  {#if a.references.length}
+    <h2>Riferimenti</h2>
+    <ul>{#each a.references as r}<li><a href={safeUrl(r)} target="_blank" rel="noreferrer">{r}</a></li>{/each}</ul>
+  {/if}
+{/if}
