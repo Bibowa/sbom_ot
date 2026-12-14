@@ -1,11 +1,14 @@
-"""Running version (baked into the image by the release workflow) and the latest GitHub release.
-The app only tells: updating means replacing its own container, which scripts/update.ps1 does from the host."""
+"""Running version (baked into the image by the release workflow), the latest GitHub release, and the update:
+the app cannot replace its own container, so it leaves the tag in UPDATES_DIR/request for the updater service
+(scripts/updater.sh), which reports back in UPDATES_DIR/status.json."""
+import json
 import re
 import time
+from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
-from ..config.settings import APP_VERSION, GITHUB_REPO
+from ..config.settings import APP_VERSION, GITHUB_REPO, UPDATES_DIR
 from ..feeds import http
 
 router = APIRouter(prefix="/api")
@@ -37,8 +40,35 @@ def latest_release():
     return _cache["release"]
 
 
+def _updater():
+    """None without the updater service, else its last status ({state: idle|running|done|failed, tag, message})."""
+    d = Path(UPDATES_DIR)
+    if not d.is_dir():
+        return None
+    try:
+        st = json.loads((d / "status.json").read_text())
+    except (OSError, ValueError):
+        st = {"state": "idle"}
+    if (d / "request").exists():
+        st = {"state": "running", "message": "In attesa dell'updater"}
+    return st
+
+
 @router.get("/version")
 def version():
     rel = latest_release()
     return {"current": APP_VERSION, "latest": rel and rel["tag"], "url": rel and rel["url"],
-            "update_available": bool(rel) and newer(rel["tag"], APP_VERSION)}
+            "update_available": bool(rel) and newer(rel["tag"], APP_VERSION), "updater": _updater()}
+
+
+@router.post("/version/update")
+def start_update():
+    v = version()
+    if not v["update_available"]:
+        raise HTTPException(400, "Nessuna versione più recente da installare")
+    if v["updater"] is None:
+        raise HTTPException(400, "Servizio updater non attivo (docker-compose.yml)")
+    if v["updater"].get("state") == "running":
+        raise HTTPException(409, "Aggiornamento già in corso")
+    (Path(UPDATES_DIR) / "request").write_text(v["latest"])
+    return version()

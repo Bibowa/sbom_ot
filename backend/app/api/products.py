@@ -13,7 +13,7 @@ from ..services import scan as scanning
 from ..services.util import row
 from .deps import get_or_404
 from .documents import documents_of, set_documents
-from .schemas import ComponentIn, ComponentNew, FindingIn, ProductIn
+from .schemas import CanvasIn, ComponentIn, ComponentNew, FindingIn, ProductIn
 
 router = APIRouter(prefix="/api")
 
@@ -97,6 +97,15 @@ def update_product(pid: int, body: ProductIn):
             set_documents(s, p, body.documents)
         s.commit()
         return row(p)
+
+
+@router.put("/products/{pid}/canvas")
+def save_canvas(pid: int, body: CanvasIn):
+    with Session() as s:
+        p = get_or_404(s, Product, pid)
+        p.canvas = body.model_dump()
+        s.commit()
+        return p.canvas
 
 
 @router.delete("/products/{pid}")

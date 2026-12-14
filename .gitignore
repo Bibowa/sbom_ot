@@ -252,5 +252,5 @@ Thumbs.db
 *.db
 /test
 /scripts/*
-!/scripts/update.ps1
+!/scripts/updater.sh
 /backups

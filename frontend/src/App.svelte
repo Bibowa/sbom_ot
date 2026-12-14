@@ -55,7 +55,27 @@
   let confirmOut = $state()
   // running version; admins also hear about a newer GitHub release (the backend checks every 6 h)
   let version = $state(null)
-  $effect(() => { if (ui.user) api('/version').then((v) => (version = v), () => {}) })
+  $effect(() => { if (ui.user) api('/version').then((v) => { version = v; if (v.updater?.state === 'running') follow(v.latest) }, () => {}) })
+
+  // "Aggiorna ora": the updater replaces the app container; poll with plain fetch (the app is down for a while)
+  // and reload once the new version answers
+  let updateDlg = $state(), updating = $state(false)
+  async function startUpdate() {
+    updateDlg.close()
+    version = await api('/version/update', { method: 'POST' })
+    follow(version.latest)
+  }
+  function follow(target) {
+    updating = true
+    const t = setInterval(async () => {
+      try {
+        const v = await (await fetch('/api/version')).json()
+        if (v.current === target) { clearInterval(t); location.reload() }
+        version = v
+        if (v.updater?.state === 'failed') { clearInterval(t); updating = false }
+      } catch {}  // restarting: keep trying
+    }, 3000)
+  }
   let pwDlg = $state(), pwDone = $state(false)
   function openPassword(e) { e.preventDefault(); ui.error = ''; pwDone = false; pwDlg.showModal() }
   async function changePassword(e) {
@@ -87,7 +107,7 @@
       {/each}
     {/each}
     <div class="bottom">
-      <a href="#/dashboard" onclick={openPassword} title="Cambia la mia password"><Icon name="user" />{ui.user.username}</a>
+      <a><Icon name="user" />{ui.user.username}</a>
       <a href="#/dashboard" onclick={(e) => { e.preventDefault(); ui.user.is_admin ? confirmOut.showModal() : logout() }}><Icon name="logout" />Esci</a>
       {#if version}<span class="version muted">sbom_ot {version.current}</span>{/if}
     </div>
@@ -132,9 +152,34 @@
 
   <div class="content">
     {#if version?.update_available && ui.user.is_admin}
-      <p class="update card">Disponibile la versione <b>{version.latest}</b> (in uso {version.current}).
-        Aggiorna sul server con <code>scripts\update.ps1</code> · <a href={version.url} target="_blank" rel="noopener">note di rilascio</a></p>
+      <div class="update card row">
+        {#if updating}
+          <span>Aggiornamento a <b>{version.latest}</b> in corso: {version.updater?.message || 'riavvio'}…</span>
+        {:else}
+          <span>Disponibile la versione <b>{version.latest}</b> (in uso {version.current}) ·
+            <a href={version.url} target="_blank" rel="noopener">note di rilascio</a></span>
+          {#if version.updater?.state === 'failed'}<span class="error">{version.updater.message}</span>{/if}
+          <span class="spacer"></span>
+          {#if version.updater}
+            <button class="primary" onclick={() => updateDlg.showModal()}>Aggiorna ora</button>
+          {:else}
+            <span class="muted">Servizio updater non attivo</span>
+          {/if}
+        {/if}
+      </div>
     {/if}
+    <dialog bind:this={updateDlg} class="confirm" aria-labelledby="update-title">
+      <form method="dialog">
+        <h2 id="update-title">Aggiornare a {version?.latest}?</h2>
+        <p class="muted">Prima viene salvato un backup del database in <code>backups/</code>. L'app resta non disponibile per circa un minuto; se la nuova versione non risponde torna quella attuale.</p>
+        <div class="actions">
+          <span class="spacer"></span>
+          <!-- svelte-ignore a11y_autofocus: inside a modal dialog autofocus is the recommended way to place initial focus -->
+          <button value="cancel" autofocus>Annulla</button>
+          <button class="primary" type="button" onclick={startUpdate}>Aggiorna</button>
+        </div>
+      </form>
+    </dialog>
     {#if ui.error}<p class="error" role="alert">{ui.error}</p>{/if}
     <main>
       {#if !allowed}

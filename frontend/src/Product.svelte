@@ -1,5 +1,6 @@
 <script>
   import Tag from './ui/Tag.svelte'
+  import FilePick from './ui/FilePick.svelte'
   // an inventory object (machine, plant, software), laid out as a Dependency-Track project: header with the SBOM
   // revision and its risk, then tabs: overview (details, chart, revisions), components, vulnerabilities, documents
   import { api, json, when, num, riskScore } from './api.svelte.js'
@@ -9,6 +10,7 @@
   import FindingsTable from './inventory/FindingsTable.svelte'
   import ObjectForm from './inventory/ObjectForm.svelte'
   import ObjectDocuments from './inventory/ObjectDocuments.svelte'
+  import ObjectCanvas from './inventory/ObjectCanvas.svelte'
 
   let { id, rid = '' } = $props()
 
@@ -140,6 +142,7 @@
     <button role="tab" aria-selected={tab === 'overview'} class:on={tab === 'overview'} onclick={() => (tab = 'overview')}>Panoramica</button>
     {#if release}
       <button role="tab" aria-selected={tab === 'components'} class:on={tab === 'components'} onclick={() => (tab = 'components')}>Componenti ({release.components.length})</button>
+      <button role="tab" aria-selected={tab === 'canvas'} class:on={tab === 'canvas'} onclick={() => (tab = 'canvas')}>Canvas</button>
       <button role="tab" aria-selected={tab === 'findings'} class:on={tab === 'findings'} onclick={() => (tab = 'findings')}>Vulnerabilità ({findings.length})</button>
     {/if}
     <button role="tab" aria-selected={tab === 'documents'} class:on={tab === 'documents'} onclick={() => (tab = 'documents')}>
@@ -199,6 +202,8 @@
       </tbody>
     </table>
     </div>
+  {:else if tab === 'canvas' && release}
+    {#key release.id}<ObjectCanvas pid={id} canvas={product.canvas} components={release.components} onsaved={(c) => (product.canvas = c)} />{/key}
   {:else if tab === 'findings' && release}
     <FindingsTable {findings} showComponent />
   {:else}
@@ -228,7 +233,7 @@
         <form onsubmit={importRevision} class="row">
           {#if merge}<input type="hidden" name="version" value={release.version} /><input type="hidden" name="merge" value="true" />
           {:else}<input name="version" placeholder="Nuova revisione (es. 1.1)" required />{/if}
-          <input name="file" type="file" accept=".json" required aria-label="SBOM CycloneDX o SPDX JSON" />
+          <FilePick name="file" accept=".json" required label="Scegli SBOM" ariaLabel="Scegli SBOM CycloneDX o SPDX JSON" />
           <button disabled={!!busy}>{busy === 'import' ? 'Importazione…' : 'Importa e scansiona'}</button>
           {#if release}<label class="muted" title="Per oggetti scansionati in più parti: i componenti già presenti (stesso bom-ref, es. MAC) non vengono duplicati">
             <input type="checkbox" bind:checked={merge} /> aggiungi alla rev. {release.version}</label>{/if}

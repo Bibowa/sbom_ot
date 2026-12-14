@@ -6,6 +6,7 @@ NVD_API_KEY = os.getenv("NVD_API_KEY", "")  # used when the NVD source has no ke
 SCHEDULER_ENABLED = os.getenv("SCHEDULER", "on") != "off"  # the tests turn it off
 APP_VERSION = os.getenv("APP_VERSION", "dev")  # release tag, set in the image by .github/workflows/release.yml
 GITHUB_REPO = os.getenv("GITHUB_REPO", "Bibowa/sbom_ot")  # where new releases are looked for; empty: no check
+UPDATES_DIR = os.getenv("UPDATES_DIR", "/updates")  # volume shared with the updater service (scripts/updater.sh)
 STATIC_DIR = os.getenv("STATIC_DIR", "static")  # built Svelte UI, copied there by the Dockerfile
 
 HTTP_TIMEOUT = 120  # seconds, every download

@@ -30,7 +30,7 @@ FREE_WRITES = ("/api/auth/", "/api/proneta")  # own password, logout, file conve
 
 def needed(method, path):
     """The permission a request needs, None if any logged-in user may do it."""
-    if path.startswith(("/api/users", "/api/backup")):
+    if path.startswith(("/api/users", "/api/backup", "/api/version/update")):
         return "users"
     if method == "GET" or path.startswith(FREE_WRITES):
         return None

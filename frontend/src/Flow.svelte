@@ -1,4 +1,5 @@
 <script>
+  import Explainer from './Explainer.svelte'
   // Help page: how device and firmware vulnerabilities flow through the app, from the SBOM to the VEX export.
   // Static text that mirrors the backend (services/scan.py, cpe_auto.py, devices.py, sync/runner.py): keep it in step.
   const STAGES = [
@@ -35,6 +36,13 @@
     ['Nome', 'CSAF / HMS', 'nome contenuto nel prodotto, solo se mancano CPE e codice', 'non ancora verificata', false],
   ]
 
+  // the same rules as a flowchart: one lane per source family, every hit ends in the same check
+  const LANES = [
+    ['Produttori (CSAF, HMS)', ['CPE uguale?', 'oppure codice d\'ordine?', 'oppure nome (se mancano CPE e codice)'], false],
+    ['NVD', ['Base CPE uguale? (hardware → anche _firmware)', 'Versione nell\'intervallo?'], true],
+    ['OSV', ['PURL → stesso pacchetto?', 'Versione nell\'elenco o nell\'intervallo?'], true],
+  ]
+
   const TRIAGE = [
     ['in_triage', 'In triage', 'queue', 'Da valutare: stato iniziale di ogni finding.'],
     ['affected', 'Vulnerabile', 'err', 'Confermato: serve un rimedio (aggiornamento, mitigazione).'],
@@ -47,6 +55,9 @@
 <div class="crumbs">Aiuto</div>
 <div class="page-head"><h1>Come vengono gestite le vulnerabilità</h1></div>
 <p class="muted">Il percorso di un dispositivo e del suo firmware: dalla SBOM all'abbinamento con le fonti, fino al triage e all'esportazione VEX.</p>
+
+<h2>In breve</h2>
+<Explainer />
 
 <h2>Il flusso</h2>
 <ol class="flow">
@@ -122,6 +133,33 @@
   </section>
 </div>
 
+<h2>Schema dell'abbinamento</h2>
+<div class="chart">
+  <div class="box">Ogni componente della revisione</div>
+  <div class="down" aria-hidden="true">↓</div>
+  <div class="lanes">
+    {#each LANES as [title, steps, checked]}
+      <div class="stage">
+        <div class="stage-head"><b>{title}</b></div>
+        {#each steps as st, i}
+          {#if i}<div class="down sm" aria-hidden="true">↓</div>{/if}
+          <div class="q">{st}</div>
+        {/each}
+        <div class="down sm" aria-hidden="true">↓</div>
+        <span class="pill" class:ok={checked} class:queue={!checked}>{checked ? 'versione verificata' : 'versione da triage'}</span>
+      </div>
+    {/each}
+  </div>
+  <div class="down" aria-hidden="true">↓ sì</div>
+  <div class="box">Coppia componente + advisory già presente?</div>
+  <div class="split">
+    <div><div class="down" aria-hidden="true">↓ sì</div><div class="box muted">Ignorata (resta la decisione presa)</div></div>
+    <div><div class="down" aria-hidden="true">↓ no</div><div class="box">Nuovo finding <span class="pill queue">In triage</span></div></div>
+  </div>
+</div>
+<p class="muted">Versione sconosciuta = corrisponde (decide il triage). Ordine delle versioni: numeri come numeri, lettere prima della fine
+  (<code>1.0rc1 &lt; 1.0 &lt; 1.0.1</code>).</p>
+
 <h2>Regole di abbinamento</h2>
 <div class="table-wrap">
 <table>
@@ -181,6 +219,15 @@
   .plain-list { padding-left: 1.1rem; color: var(--ink-2); }
   .plain-list li + li, .steps li + li { margin-top: .35rem; }
   .steps { padding-left: 1.2rem; margin: 0 0 .6rem; }
+
+  .chart { display: flex; flex-direction: column; align-items: center; gap: .3rem; margin: .5rem 0 var(--s2); }
+  .chart .box { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: .5rem .9rem; text-align: center; }
+  .chart .down { color: var(--muted); text-align: center; font-size: .85rem; }
+  .chart .down.sm { font-size: .75rem; line-height: 1; margin: .15rem 0; }
+  .lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--s2); width: 100%; }
+  .lanes .stage { display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .q { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: var(--radius-sm); padding: .35rem .6rem; font-size: .85rem; width: 100%; }
+  .split { display: flex; gap: var(--s4); justify-content: center; }
 
   .triage { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; margin: .5rem 0; }
   .outcomes { flex: 1 1 24rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--s2); }

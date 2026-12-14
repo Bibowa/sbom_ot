@@ -2,6 +2,35 @@
 from pydantic import BaseModel
 
 
+class Segment(BaseModel):
+    id: str
+    name: str = ""
+    x: float
+    y: float
+    w: float
+    h: float
+    color: str = ""
+
+
+class Point(BaseModel):
+    x: float
+    y: float
+
+
+class Link(BaseModel):
+    """A connection drawn between two components (their canvas keys), e.g. a network cable."""
+    id: str
+    a: str
+    b: str
+    label: str = ""
+
+
+class CanvasIn(BaseModel):
+    segments: list[Segment] = []
+    items: dict[str, Point] = {}
+    links: list[Link] = []
+
+
 class ProductIn(BaseModel):
     name: str
     vendor: str = ""

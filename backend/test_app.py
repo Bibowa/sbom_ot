@@ -26,7 +26,7 @@ import httpx  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 
 from app.config.sources import KEV_URL  # noqa: E402
-from app.db import Advisory, AdvisoryCpe, CveInfo, Session, Source, SyncLog  # noqa: E402
+from app.db import Advisory, AdvisoryCpe, CveInfo, Finding, Session, Source, SyncLog  # noqa: E402
 from app.main import app  # noqa: E402
 
 CDX = {"bomFormat": "CycloneDX", "specVersion": "1.5", "components": [
@@ -235,18 +235,21 @@ with TestClient(app) as cli:
     assert cli.delete(f"/api/users/{op['id']}").json() == {"ok": True}
 
     # ---- version: dev build, no GitHub call; release tags compare numerically
-    assert cli.get("/api/version").json() == {"current": "dev", "latest": None, "url": None, "update_available": False}
-    from app.api.version import newer
-    assert newer("v1.10.0", "v1.9.2") and not newer("v1.2.0", "v1.2.0") and not newer("v9.0.0", "dev")
-
-    # ---- backup: download, change something, restore -> the change is gone; a bad file changes nothing
-    dump = cli.get("/api/backup")
-    assert dump.status_code == 200 and dump.content[:5] == b"PGDMP"
-    tmp_pid = cli.post("/api/products", json={"name": "dopo-il-backup"}).json()["id"]
-    assert cli.post("/api/backup/restore", files={"file": ("x.dump", b"not a dump")}).status_code == 400
-    assert cli.get(f"/api/products/{tmp_pid}").status_code == 200
-    assert cli.post("/api/backup/restore", files={"file": ("b.dump", dump.content)}).json() == {"ok": True}
-    assert cli.get(f"/api/products/{tmp_pid}").status_code == 404  # same session: the backup holds it
+    v = cli.get("/api/version").json()
+    assert v["current"] == "dev" and v["latest"] is None and not v["update_available"]
+    from app.api import version as ver
+    assert ver.newer("v1.10.0", "v1.9.2") and not ver.newer("v1.2.0", "v1.2.0") and not ver.newer("v9.0.0", "dev")
+    assert cli.post("/api/version/update").status_code == 400  # nothing newer
+    # a release build that sees v1.1.0: the request goes to the updater's folder, once
+    import tempfile
+    import time
+    from pathlib import Path
+    ver.UPDATES_DIR, ver.APP_VERSION = tempfile.mkdtemp(), "v1.0.0"
+    ver._cache.update(at=time.time(), release={"tag": "v1.1.0", "url": "u", "published_at": None})
+    assert cli.post("/api/version/update").json()["updater"]["state"] == "running"
+    assert (Path(ver.UPDATES_DIR) / "request").read_text() == "v1.1.0"
+    assert cli.post("/api/version/update").status_code == 409
+    ver.UPDATES_DIR, ver.APP_VERSION = "/nonexistent", "dev"
 
     top = {s["name"]: s for s in cli.get("/api/sources").json()}
     assert len(top) == 9 and top["ENISA EUVD KEV"]["type"] == "euvd_kev" and top["CERT@VDE"]["group"] and top["HMS Networks (Anybus, Ewon, Ixxat)"]["type"] == "hms"
@@ -590,6 +593,43 @@ with TestClient(app) as cli:
     assert cli.post(f"/api/sources/{vde}/members", json={"enabled": True}).json() == {"changed": 3}
     assert cli.get("/api/sources/999999").status_code == 404
 
+
+    # ---- canvas: segments and positions saved on the object, shape checked
+    cpid = cli.post("/api/products", json={"name": "con-canvas"}).json()["id"]
+    assert cli.get(f"/api/products/{cpid}").json()["canvas"] == {}
+    lay = {"segments": [{"id": "s1", "name": "Quadro 1", "x": 0, "y": 0, "w": 400, "h": 300, "color": "#5b8def"}],
+           "items": {"Siemens|S7-1500|plc-1": {"x": 20, "y": 40}, "Siemens|ET 200SP|io-1": {"x": 240, "y": 40}},
+           "links": [{"id": "l1", "a": "Siemens|S7-1500|plc-1", "b": "Siemens|ET 200SP|io-1", "label": "PROFINET"}]}
+    assert cli.put(f"/api/products/{cpid}/canvas", json=lay).json() == lay
+    assert cli.get(f"/api/products/{cpid}").json()["canvas"] == lay
+    assert cli.put(f"/api/products/{cpid}/canvas", json={"segments": [{"id": "s1"}]}).status_code == 422
+    cli.delete(f"/api/products/{cpid}")
+
+    # ---- backup: no source mirror but the triage's advisories, sources reset; a bad file changes nothing
+    import io
+    import zipfile
+    triage = sorted((f["advisory"]["id"], f["status"]) for f in cli.get(f"/api/releases/{rid}/findings").json())
+    with Session() as s:  # one advisory no finding points to: mirror only, left out
+        s.add(Advisory(source_id=s.scalar(select(Source.id)), id="CVE-2000-0001"))
+        s.commit()
+        n_adv = s.scalar(select(sqlalchemy.func.count(Advisory.pk)))
+    dump = cli.get("/api/backup")
+    assert dump.status_code == 200 and zipfile.ZipFile(io.BytesIO(dump.content)).read("sbom_ot.sql").startswith(b"-- sbom_ot backup")
+    tmp_pid = cli.post("/api/products", json={"name": "dopo-il-backup"}).json()["id"]
+    assert cli.post("/api/backup/restore", files={"file": ("x.zip", b"not a backup")}).status_code == 400
+    assert cli.post("/api/backup/restore", files={"file": ("t.zip", dump.content[:-200])}).status_code == 400
+    assert cli.get(f"/api/products/{tmp_pid}").status_code == 200  # refused restores changed nothing
+    r = cli.post("/api/backup/restore", files={"file": ("b.zip", dump.content)})
+    assert r.json() == {"ok": True}, r.text
+    assert cli.get(f"/api/products/{tmp_pid}").status_code == 404  # same session: the backup holds it
+    assert sorted((f["advisory"]["id"], f["status"]) for f in cli.get(f"/api/releases/{rid}/findings").json()) == triage
+    with Session() as s:
+        kept = s.scalar(select(sqlalchemy.func.count(Advisory.pk)))
+        referenced = s.scalar(select(sqlalchemy.func.count(sqlalchemy.distinct(Finding.advisory_pk))))
+        assert kept == referenced and kept < n_adv, (kept, referenced, n_adv)
+        assert not s.scalar(select(sqlalchemy.func.count()).select_from(CveInfo))
+        assert not any(x.watermark or x.next_run_at for x in s.scalars(select(Source)))
+
 # scheduler: a due group refreshes its list and syncs its enabled members; members have no schedule of their own
 calls = []
 real_csaf = runner.SYNC["csaf"]
@@ -677,6 +717,8 @@ nvd_feed.pages = real_pages
 with Session() as s:
     src = s.get(Source, nid)
     assert src.status == "interrotto" and src.watermark.startswith("full|") and not src.watermark.endswith("|20000"), src.watermark
+
+
 
 with TestClient(app) as cli:
     cli.post("/api/auth/login", json={"username": "admin", "password": "admin-pass"})
