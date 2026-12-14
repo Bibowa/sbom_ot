@@ -1,6 +1,8 @@
 <script>
+  import Tag from './ui/Tag.svelte'
+  import Status from './ui/Status.svelte'
   import { onDestroy } from 'svelte'
-  import { api, json, when, ago, dur, num, COUNT_LABEL, isActive, sourcePill, logPill } from './api.svelte.js'
+  import { api, json, when, ago, dur, num, COUNT_LABEL, ENRICH_TYPES, isActive } from './api.svelte.js'
 
   let list = $state([])
   let log = $state([])
@@ -34,12 +36,7 @@
   load()
 </script>
 
-<div class="crumbs">Amministrazione</div>
 <div class="page-head"><h1>Fonti</h1></div>
-<p class="muted">Le fonti sono fisse: si modificano dalla loro pagina (clic sul nome). I <strong>gruppi</strong>
-  (CERT@VDE, OSV) raccolgono molti produttori o ecosistemi: nella pagina del gruppo scegli quali membri attivare.
-  Lo scheduler aggiorna una fonte alla volta quando scade il suo intervallo; le fonti disabilitate non entrano
-  nelle scansioni. Orari in UTC. Sigle: vedi il <a href="#/glossary">glossario</a>.</p>
 
 <div class="stats">
   <div class="stat"><b>{list.filter((s) => s.enabled).length} / {list.length}</b><span>fonti attive</span></div>
@@ -52,42 +49,55 @@
   <button class="primary" onclick={syncAll} disabled={busy}>Sincronizza tutte le attive</button>
   {#if running}<button class="danger" onclick={() => stop(running)} disabled={busy}>Interrompi «{running.name}»</button>{/if}
   <span class="spacer"></span>
-  <button onclick={load}>Aggiorna</button>
+  <!-- <button onclick={load}>Aggiorna</button> -->
 </div>
 
-<div class="table-wrap">
-<table>
-  <thead><tr><th>Attiva</th><th>Fonte</th><th>Ogni</th><th class="num">Dati</th><th>Stato</th><th>Ultimo ok</th><th>Prossimo</th><th></th></tr></thead>
-  <tbody>
-  {#each list as s (s.id)}
-    {@const [cls, label] = sourcePill(s)}
-    <tr>
-      <td><input type="checkbox" checked={s.enabled} onchange={(e) => toggle(s, e.target.checked)} aria-label={`Abilita ${s.name}`} /></td>
-      <td><a href={`#/source/${s.id}`}><strong>{s.name}</strong></a>
-        <div class="muted">{s.group ? 'GRUPPO' : s.type.toUpperCase()}{s.category ? ` · ${s.category}` : ''}</div>
-        {#if s.group}<div class="muted">{s.members_enabled} / {s.members_total} membri attivi
-          {#if s.members_error}· <span class="err">{s.members_error} in errore</span>{/if}</div>{/if}
-        {#if s.type === 'nvd' && !s.api_key}<div class="muted"><span class="err">senza API key</span> — download ~10× più lento</div>{/if}</td>
-      <td class="nowrap">{s.interval_hours} h</td>
-      <td class="num">{num(s.advisories)}<div class="muted">{COUNT_LABEL[s.type] ?? 'advisory'}</div></td>
-      <td style="max-width:24rem"><span class="pill {cls}">{label}</span>
-        {#if s.running_member}<span class="muted"> · {s.running_member}</span>{/if}
-        {#if s.message}<div class="muted clip" title={s.message}>{s.message}</div>{/if}</td>
-      <td class="nowrap" title={when(s.last_success_at)}>{ago(s.last_success_at)}</td>
-      <td class="nowrap" title={when(s.next_run_at)}>{s.enabled && !isActive(s) ? ago(s.next_run_at) : '—'}</td>
-      <td><div class="actions">
+{#snippet group(title, hint, items)}
+  <li class="list-head">{title} <span>· {items.length} · {hint}</span></li>
+  {#each items as s (s.id)}
+    <li class="item" class:off={!s.enabled}>
+      <div class="item-main stack" style:--gap="var(--s1)">
+        <a class="name truncate" href={`#/source/${s.id}`}>{s.name}</a>
+        <div class="cluster" style:--gap="var(--s1) var(--s2)">
+          <span class="badge">{s.group ? 'GRUPPO' : s.type.toUpperCase()}</span>
+          <Tag value={s.category} />
+          {#if s.group}<span class="muted" title={`${s.members_enabled} su ${s.members_total} membri attivi`}>{s.members_total ? Math.round(100 * s.members_enabled / s.members_total) : 0}% membri attivi</span>{/if}
+          {#if s.group && s.members_error}<span class="pill err">{s.members_error} membri in errore</span>{/if}
+          {#if s.type === 'nvd' && !s.api_key}<span class="pill queue">senza API key · ~10× più lento</span>{/if}
+        </div>
+      </div>
+      <div class="item-status stack" style:--gap="var(--s1)">
+        <div class="cluster"><Status source={s} />{#if s.running_member}<span class="muted truncate">{s.running_member}</span>{/if}</div>
+        {#if s.message}<div class="muted msg truncate" title={s.message.split(' · ').join('\n')}>{s.message.split(' · ')[0]}</div>{/if}
+      </div>
+      <dl class="facts">
+        <div><dt>Dati</dt><dd>{num(s.advisories)}<small>{COUNT_LABEL[s.type] ?? 'advisory'}</small></dd></div>
+        <div><dt>Ultimo ok</dt><dd title={when(s.last_success_at)}>{ago(s.last_success_at) || '—'}</dd></div>
+        <div><dt>Prossimo</dt><dd title={when(s.next_run_at)}>{s.enabled && !isActive(s) ? ago(s.next_run_at) : '—'}<small>ogni {s.interval_hours} h</small></dd></div>
+      </dl>
+      <div class="item-actions">
         {#if isActive(s)}
-          <button class="small danger" onclick={() => stop(s)} disabled={busy}>{s.running ? 'Interrompi' : 'Togli dalla coda'}</button>
+          <button class="small danger" onclick={() => stop(s)} disabled={busy}>{s.running ? 'Interrompi' : 'Annulla'}</button>
         {:else}
-          <button class="small" onclick={() => sync(s)} disabled={!s.enabled || busy}>Sincronizza ora</button>
+          <button class="small" onclick={() => sync(s)} disabled={!s.enabled || busy} title={s.enabled ? '' : 'Attiva la fonte per sincronizzarla'}>Sincronizza</button>
         {/if}
-        <a class="small button" href={`#/source/${s.id}`}>Dettagli</a>
-      </div></td>
-    </tr>
+      </div>
+    </li>
   {/each}
-  </tbody>
-</table>
-</div>
+{/snippet}
+
+<ul class="list" aria-label="Fonti">
+  {@render group('Advisory', 'producono vulnerabilità', list.filter((s) => !ENRICH_TYPES.includes(s.type)))}
+  {@render group('Arricchimento', 'aggiungono KEV ed EPSS alle CVE', list.filter((s) => ENRICH_TYPES.includes(s.type)))}
+</ul>
+
+<style>
+  .name { font-weight: 600; }
+  .msg { font-size: .78rem; }
+  /* fixed width: switching Sincronizza / Interrompi / Togli dalla coda must not resize the row */
+  .item-actions { flex-direction: column; align-items: flex-end; gap: var(--s2); width: 9.5rem; }
+  .item-actions button { width: 100%; text-align: center; }
+</style>
 
 <h2>Log delle sincronizzazioni</h2>
 <div class="toolbar">
@@ -106,7 +116,7 @@
       <td class="nowrap">{when(l.started_at)}</td>
       <td><a href={`#/source/${l.source_id}`}>{l.source_name}</a></td>
       <td class="muted">{l.trigger}</td>
-      <td><span class="pill {logPill(l.status)}">{l.status}</span></td>
+      <td><Status status={l.status} /></td>
       <td class="num nowrap">{dur(l.seconds)}</td>
       <td class="break">{l.message}</td>
     </tr>

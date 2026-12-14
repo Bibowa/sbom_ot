@@ -1,12 +1,18 @@
 <script>
+  import Sev from './ui/Sev.svelte'
+  import Epss from './ui/Epss.svelte'
+  import Status from './ui/Status.svelte'
+  import Toggle from './ui/Toggle.svelte'
   import { onDestroy } from 'svelte'
-  import { api, json, when, ago, dur, num, sevClass, epssText, epssClass, SEVERITIES,
-           SOURCE_TYPES, COUNT_LABEL, isActive, sourcePill, logPill } from './api.svelte.js'
+  import { ui, api, json, when, ago, dur, num, SOURCE_TYPES, COUNT_LABEL, isActive } from './api.svelte.js'
+  import { SEVERITIES } from './ui/theme.js'
 
   let { id } = $props()
   let s = $state(null)
   let draft = $state({})
   let keyValue = $state('')
+  let keyDrop = $state(false)  // remove the stored key on Salva
+  let keyCheck = $state(null)  // null | { ok, msg }: result of Verifica
   let busy = $state(false)
   let note = $state('')
   let mfilter = $state('')
@@ -16,7 +22,7 @@
     s = await api(`/sources/${id}`)
   }
   function reset() {
-    draft = { name: s.name, category: s.category, location: s.location, interval_hours: s.interval_hours }
+    draft = { name: s.name, category: s.category, interval_hours: s.interval_hours }  // location is fixed: shown, not editable
   }
 
   let anyActive = $derived(s && (isActive(s) || s.members.some(isActive)))
@@ -36,9 +42,20 @@
   async function saveSettings(e) {
     e.preventDefault()
     const changed = Object.fromEntries(Object.entries(draft).filter(([k, v]) => v !== s[k]))
-    if (Object.keys(changed).length) await put(changed, 'Impostazioni salvate.')
+    if (keyValue.trim()) changed.api_key = keyValue
+    else if (keyDrop) changed.api_key = ''
+    if (Object.keys(changed).length && await put(changed, 'Impostazioni salvate.')) { keyValue = ''; keyDrop = false; keyCheck = null }
   }
-  async function saveKey(value) { if (await put({ api_key: value }, value ? 'API key verificata e salvata.' : 'API key rimossa.')) keyValue = '' }
+  async function verifyKey() {
+    busy = true
+    try {
+      await api(`/sources/${id}/check-key`, json('POST', { api_key: keyValue }))
+      keyCheck = { ok: true, msg: 'Key valida: premi Salva per usarla.' }
+    } catch (e) {
+      keyCheck = { ok: false, msg: e.message }
+      ui.error = ''  // shown next to the field
+    } finally { busy = false }
+  }
   const refresh = () => act(async () => {
     const r = await api(`/sources/${id}/refresh-members`, { method: 'POST' })
     note = r.added ? `${r.added} nuovi membri aggiunti dall'elenco.` : 'Elenco già aggiornato: nessun nuovo membro.'
@@ -54,9 +71,8 @@
 </script>
 
 {#if s}
-  {@const [cls, label] = sourcePill(s)}
-  <div class="crumbs">Amministrazione › <a href="#/sources">Fonti</a>{#if s.parent} › <a href={`#/source/${s.parent.id}`}>{s.parent.name}</a>{/if} › {s.name}</div>
-  <h1>{s.name} <span class="pill {cls}">{label}</span>{#if !s.enabled}<span class="pill">disabilitata</span>{/if}</h1>
+  <div class="crumbs"><a href="#/sources">Fonti</a>{#if s.parent} › <a href={`#/source/${s.parent.id}`}>{s.parent.name}</a>{/if} › {s.name}</div>
+  <h1>{s.name} <Status source={s} />{#if !s.enabled}<span class="pill">disabilitata</span>{/if}</h1>
   <p class="muted">{SOURCE_TYPES[s.type] ?? s.type}{s.category ? ` · ${s.category}` : ''}
     {#if s.parent && !s.parent.enabled} · <span class="err">il gruppo «{s.parent.name}» è disabilitato: questa fonte non viene usata</span>{/if}</p>
 
@@ -75,24 +91,41 @@
     {:else}
       <button class="primary" onclick={() => sync(s)} disabled={busy || !s.enabled || (s.parent && !s.parent.enabled)}>Sincronizza ora</button>
     {/if}
-    <label><input type="checkbox" checked={s.enabled} onchange={(e) => put({ enabled: e.target.checked })} /> attiva</label>
     {#if !enrich}<a class="button" href="#/advisories" onclick={() => { sessionStorage.advSource = JSON.stringify({ id: s.id, name: s.name }) }}>Vedi tutti gli advisory</a>{/if}
     <span class="spacer"></span>
     {#if note}<span class="ok">{note}</span>{/if}
+    <Toggle checked={s.enabled} label={s.enabled ? 'Attiva' : 'Disattivata'} onchange={(v) => put({ enabled: v })} />
   </div>
   {#if s.message}<p class="muted break"><strong>Ultimo esito:</strong> {s.message}</p>{/if}
 
   <div class="grid2">
-    <form class="card" onsubmit={saveSettings}>
+    <form class="card settings" onsubmit={saveSettings}>
       <h2 style="margin-top:0">Impostazioni</h2>
       <dl>
         <dt>Nome</dt><dd><input bind:value={draft.name} required aria-label="Nome" /></dd>
         <dt>Categoria</dt><dd><input bind:value={draft.category} aria-label="Categoria" /></dd>
-        <dt>Indirizzo</dt><dd><input bind:value={draft.location} class="wide" required aria-label="Indirizzo" />
-          <div class="muted">{s.group ? "Elenco da cui il gruppo legge i membri." : 'Cambiarlo comporta un nuovo download completo.'}</div></dd>
+        <dt>Indirizzo</dt><dd><div class="fixed break">{s.location}</div>
+          {#if s.group}<div class="muted">Elenco da cui il gruppo legge i membri.</div>{/if}</dd>
         {#if !s.parent}<dt>Intervallo</dt><dd><input type="number" min="1" bind:value={draft.interval_hours} class="narrow" aria-label="Intervallo ore" /> ore</dd>{/if}
+        {#if s.type === 'nvd'}
+          <dt>API key</dt><dd>
+            <div class="row" style="margin:0">
+              <input type="password" bind:value={keyValue} oninput={() => (keyCheck = null)} disabled={keyDrop}
+                placeholder={s.api_key ? '••••••••' : 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx'}
+                autocomplete="off" aria-label="API key NVD" style="flex:1 1 12rem; min-width:0" />
+              <button type="button" class="small" onclick={verifyKey} disabled={!keyValue.trim() || busy}>Verifica</button>
+              {#if s.api_key_origin === 'fonte'}<button type="button" class="small" class:danger={!keyDrop} onclick={() => { keyDrop = !keyDrop; keyValue = ''; keyCheck = null }}>{keyDrop ? 'Mantieni' : 'Rimuovi'}</button>{/if}
+            </div>
+            {#if keyCheck}<div class={keyCheck.ok ? 'ok' : 'err'}>{keyCheck.msg}</div>
+            {:else if keyDrop}<div class="warn">Verrà rimossa al salvataggio.</div>
+            {:else}<div class="muted">
+              {#if s.api_key}<span class="ok">Configurata</span> {s.api_key_origin === 'fonte' ? 'da questa pagina' : 'dalla variabile NVD_API_KEY'}.
+              {:else}<span class="err">Assente</span>{/if}
+            </div>{/if}
+          </dd>
+        {/if}
       </dl>
-      <div class="row"><button class="primary" disabled={busy}>Salva</button><button type="button" class="link" onclick={reset}>annulla</button></div>
+      <div class="form-actions"><button class="primary" disabled={busy}>Salva</button></div>
     </form>
 
     <div class="card">
@@ -103,18 +136,6 @@
         <dt>Ultimo avvio</dt><dd>{when(s.last_sync_at)}</dd>
         <dt>Ultimo ok</dt><dd>{when(s.last_success_at)}</dd>
         {#if s.watermark && !s.group}<dt>Punto di ripresa</dt><dd class="break muted">{s.watermark}</dd>{/if}
-        {#if s.type === 'nvd'}
-          <dt>API key</dt><dd>
-            {#if s.api_key}<span class="ok">configurata</span> ({s.api_key_origin === 'fonte' ? 'da questa pagina' : 'variabile NVD_API_KEY'})
-            {:else}<span class="err">assente</span> — download ~10× più lento{/if}
-            <div class="row">
-              <input type="password" bind:value={keyValue} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autocomplete="off" aria-label="API key NVD" style="width:19rem" />
-              <button type="button" class="small primary" onclick={() => saveKey(keyValue)} disabled={!keyValue.trim() || busy}>Salva</button>
-              {#if s.api_key_origin === 'fonte'}<button type="button" class="small danger" onclick={() => saveKey('')} disabled={busy}>Rimuovi</button>{/if}
-            </div>
-            <div class="muted">Key gratuita su <a href="https://nvd.nist.gov/developers/request-an-api-key" target="_blank" rel="noreferrer">nvd.nist.gov</a>; viene verificata con NVD e non viene più mostrata.</div>
-          </dd>
-        {/if}
         {#if s.group}
           <dt>Nuovi membri</dt><dd><label><input type="checkbox" checked={s.options?.auto_enable}
             onchange={(e) => put({ auto_enable: e.target.checked }, 'Impostazione salvata.')} /> attivali automaticamente</label>
@@ -143,12 +164,11 @@
       <thead><tr><th>Attivo</th><th>{s.type === 'csaf_agg' ? 'Produttore' : 'Ecosistema'}</th><th class="num">Advisory</th><th>Stato</th><th>Ultimo ok</th><th></th></tr></thead>
       <tbody>
       {#each members as m (m.id)}
-        {@const [mc, ml] = sourcePill(m)}
         <tr>
           <td><input type="checkbox" checked={m.enabled} onchange={(e) => setMember(m, e.target.checked)} aria-label={`Attiva ${m.name}`} /></td>
           <td><a href={`#/source/${m.id}`}>{m.name}</a><div class="muted clip" style="max-width:26rem" title={m.location}>{m.location}</div></td>
           <td class="num">{num(m.advisories)}</td>
-          <td style="max-width:24rem"><span class="pill {mc}">{ml}</span>
+          <td style="max-width:24rem"><Status source={m} />
             {#if m.message}<div class="muted clip" title={m.message}>{m.message}</div>{/if}</td>
           <td class="nowrap" title={when(m.last_success_at)}>{ago(m.last_success_at)}</td>
           <td>{#if isActive(m)}<button class="small danger" onclick={() => stop(m)} disabled={busy}>{m.running ? 'Interrompi' : 'Togli dalla coda'}</button>
@@ -166,7 +186,7 @@
     <h2>Severità</h2>
     <div class="row">
       {#each SEVERITIES.filter((k) => s.severities[k]) as k}
-        <span class="badge {sevClass(k)}">{k} · {num(s.severities[k])}</span>
+        <Sev severity={k}>{k} · {num(s.severities[k])}</Sev>
       {/each}
     </div>
   {/if}
@@ -181,8 +201,8 @@
         <tr>
           <td class="nowrap"><a href={`#/advisory/${a.pk}`}>{a.id}</a>{#if a.kev} <span class="badge kev">KEV</span>{/if}{#if a.eukev} <span class="badge eukev">EU KEV</span>{/if}</td>
           <td class="clip" style="max-width:32rem" title={a.title}>{a.title}</td>
-          <td><span class="badge {sevClass(a.severity)}">{a.severity || 'N.D.'} {a.cvss ?? ''}</span></td>
-          <td class="num"><span class={epssClass(a.epss)}>{epssText(a.epss)}</span></td>
+          <td><Sev severity={a.severity} cvss={a.cvss} /></td>
+          <td class="num"><Epss value={a.epss} /></td>
           {#if s.group}<td><a href={`#/source/${a.source_id}`}>{a.source}</a></td>{/if}
           <td class="nowrap">{when(a.modified)}</td>
         </tr>
@@ -202,7 +222,7 @@
         <td class="nowrap">{when(l.started_at)}</td>
         <td>{l.source_name}</td>
         <td class="muted">{l.trigger}</td>
-        <td><span class="pill {logPill(l.status)}">{l.status}</span></td>
+        <td><Status status={l.status} /></td>
         <td class="num nowrap">{dur(l.seconds)}</td>
         <td class="break">{l.message}</td>
       </tr>

@@ -73,6 +73,10 @@ class SourceUpdate(BaseModel):
     auto_enable: bool | None = None  # groups only: new members start enabled
 
 
+class KeyIn(BaseModel):
+    api_key: str
+
+
 class MembersIn(BaseModel):
     enabled: bool
     ids: list[int] | None = None  # None: every member

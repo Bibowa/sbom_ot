@@ -6,6 +6,16 @@ def base(cpe):
     return ":".join(cpe.split(":")[:5])
 
 
+def bases(cpe):
+    """Bases to look up in NVD for a component CPE. A hardware CPE (h) also gives its firmware (o:…_firmware):
+    NVD puts device vulnerabilities on the firmware, and the version of a device component is its firmware's."""
+    b = base(cpe)
+    p = b.split(":")
+    if len(p) == 5 and p[2] == "h" and p[4]:
+        return [b, ":".join(p[:2] + ["o", p[3], p[4] + "_firmware"])]
+    return [b]
+
+
 def version(cpe):
     v = (cpe.split(":")[5:6] or [""])[0]
     return "" if v in ("*", "-") else v.replace("\\", "")

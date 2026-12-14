@@ -1,6 +1,10 @@
 <script>
   // layout as in Dependency-Track: sections in a left sidebar, administration grouped apart
-  import { ui } from './api.svelte.js'
+  import { api, json, ui } from './api.svelte.js'
+  import Login from './Login.svelte'
+  import Users from './Users.svelte'
+  import Permissions from './Permissions.svelte'
+  import Backup from './Backup.svelte'
   import Dashboard from './Dashboard.svelte'
   import Products from './Products.svelte'
   import Product from './Product.svelte'
@@ -12,50 +16,136 @@
   import Sources from './Sources.svelte'
   import Source from './Source.svelte'
   import Glossary from './Glossary.svelte'
+  import Flow from './Flow.svelte'
   import Documents from './Documents.svelte'
   import Tools from './Tools.svelte'
   import Devices from './Devices.svelte'
   import Device from './Device.svelte'
+  import Icon from './Icon.svelte'
 
   // hash routes: #/dashboard  #/products  #/product/<id>[/<release id>]  #/component/<id>  #/add-component/<release id>
-  // #/cpe-auto/<release id>  #/devices[/review]  #/device/<id>[/edit]  #/advisories  #/advisory/<pk>  #/sources  #/source/<id>  #/documents  #/tools  #/glossary
+  // #/cpe-auto/<release id>  #/devices[/review]  #/device/<id>[/edit]  #/advisories  #/advisory/<pk>  #/sources  #/source/<id>  #/documents  #/users  #/permissions  #/backup  #/tools  #/flow  #/glossary
   let hash = $state(location.hash)
   window.addEventListener('hashchange', () => { hash = location.hash; ui.error = '' })
   let route = $derived((hash.slice(2) || 'dashboard').split('/'))
 
   const NAV = [
-    { title: '', items: [{ href: 'dashboard', label: 'Dashboard', icon: '▦', routes: ['dashboard'] }] },
+    { title: '', items: [{ href: 'dashboard', label: 'Dashboard', icon: 'dashboard', routes: ['dashboard'] }] },
     { title: 'Portafoglio', items: [
-      { href: 'products', label: 'Oggetti', icon: '▣', routes: ['products', 'product', 'component', 'add-component', 'cpe-auto'] },
-      { href: 'devices', label: 'Dispositivi', icon: '▢', routes: ['devices', 'device'] },
-      { href: 'advisories', label: 'Vulnerabilità', icon: '⚠', routes: ['advisories', 'advisory'] },
+      { href: 'products', label: 'Oggetti', icon: 'objects', routes: ['products', 'product', 'component', 'add-component', 'cpe-auto'] },
+      { href: 'devices', label: 'Dispositivi', icon: 'devices', routes: ['devices', 'device'] },
+      { href: 'advisories', label: 'Vulnerabilità', icon: 'vulns', routes: ['advisories', 'advisory'] },
     ] },
-    { title: 'Strumenti', items: [{ href: 'tools', label: 'PRONETA → SBOM', icon: '⇄', routes: ['tools'] }] },
+    { title: 'Strumenti', items: [{ href: 'tools', label: 'PRONETA → SBOM', icon: 'tools', routes: ['tools'] }] },
     { title: 'Amministrazione', items: [
-      { href: 'sources', label: 'Fonti', icon: '⇅', routes: ['sources', 'source'] },
-      { href: 'documents', label: 'Documenti', icon: '▤', routes: ['documents'] },
+      { href: 'sources', label: 'Fonti', icon: 'sources', routes: ['sources', 'source'], perm: 'sources' },
+      { href: 'documents', label: 'Documenti', icon: 'documents', routes: ['documents'], perm: 'documents' },
+      { href: 'users', label: 'Utenti', icon: 'users', routes: ['users'], perm: 'users' },
+      { href: 'permissions', label: 'Autorizzazioni', icon: 'key', routes: ['permissions'], perm: 'users' },
+      { href: 'backup', label: 'Backup', icon: 'backup', routes: ['backup'], perm: 'users' },
     ] },
-    { title: 'Aiuto', items: [{ href: 'glossary', label: 'Glossario', icon: '?', routes: ['glossary'] }] },
+    { title: 'Aiuto', items: [{ href: 'flow', label: 'Come funziona', icon: 'flow', routes: ['flow'] },
+      { href: 'glossary', label: 'Glossario', icon: 'help', routes: ['glossary'] }] },
   ]
+  // pages a user without the permission does not see (the API refuses their writes anyway)
+  const can = (it) => !it.perm || ui.user.permissions.includes(it.perm)
+  let allowed = $derived(NAV.flatMap((g) => g.items).filter((it) => it.routes.includes(route[0])).every(can))
+
+  api('/auth/me').then((u) => (ui.user = u), () => (ui.error = ''))  // a 401 sets ui.user = null: login page, no error on first visit
+  let confirmOut = $state()
+  // running version; admins also hear about a newer GitHub release (the backend checks every 6 h)
+  let version = $state(null)
+  $effect(() => { if (ui.user) api('/version').then((v) => (version = v), () => {}) })
+  let pwDlg = $state(), pwDone = $state(false)
+  function openPassword(e) { e.preventDefault(); ui.error = ''; pwDone = false; pwDlg.showModal() }
+  async function changePassword(e) {
+    e.preventDefault()
+    const f = e.target
+    if (f.new.value !== f.again.value) { ui.error = 'Le due password nuove non coincidono'; return }
+    await api('/auth/password', json('PUT', { old: f.old.value, new: f.new.value }))
+    f.reset()
+    pwDone = true
+  }
+  async function logout() {
+    await api('/auth/logout', { method: 'POST' })
+    ui.user = null
+  }
 </script>
 
+{#if ui.user === null}
+  <Login />
+{:else if ui.user}
 <div class="shell">
   <nav class="sidebar" aria-label="Sezioni">
-    <a class="brand" href="#/dashboard">sbom_ot</a>
-    {#each NAV as g}
+    <a class="brand" href="#/dashboard"><span class="mark"><Icon name="vulns" /></span>sbom_ot</a>
+    {#each NAV.filter((g) => g.items.some(can)) as g}
       {#if g.title}<div class="group">{g.title}</div>{/if}
-      {#each g.items as it}
+      {#each g.items.filter(can) as it}
         <a href={`#/${it.href}`} class:active={it.routes.includes(route[0])} aria-current={it.routes.includes(route[0]) ? 'page' : undefined}>
-          <span class="icon" aria-hidden="true">{it.icon}</span>{it.label}
+          <Icon name={it.icon} />{it.label}
         </a>
       {/each}
     {/each}
+    <div class="bottom">
+      <a href="#/dashboard" onclick={openPassword} title="Cambia la mia password"><Icon name="user" />{ui.user.username}</a>
+      <a href="#/dashboard" onclick={(e) => { e.preventDefault(); ui.user.is_admin ? confirmOut.showModal() : logout() }}><Icon name="logout" />Esci</a>
+      {#if version}<span class="version muted">sbom_ot {version.current}</span>{/if}
+    </div>
   </nav>
 
+  <!-- admin logout asks first; Esc or "Annulla" closes, focus starts on "Annulla" -->
+  <dialog bind:this={confirmOut} class="confirm" aria-labelledby="confirm-out-title">
+    <form method="dialog">
+      <h2 id="confirm-out-title">Uscire dall'amministrazione?</h2>
+      <p class="muted">Sei collegato come <b>{ui.user.username}</b>. Per tornare dovrai accedere di nuovo.</p>
+      <div class="actions">
+        <span class="spacer"></span>
+        <!-- svelte-ignore a11y_autofocus: inside a modal dialog autofocus is the recommended way to place initial focus -->
+        <button value="cancel" autofocus>Annulla</button>
+        <button class="primary" type="button" onclick={() => { confirmOut.close(); logout() }}>Esci</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- own password, from the username in the sidebar; closing empties the fields -->
+  <dialog bind:this={pwDlg} class="confirm" aria-labelledby="pw-title" onclose={() => pwDlg.querySelector('form')?.reset()}>
+    <form onsubmit={changePassword}>
+      <h2 id="pw-title">La mia password</h2>
+      {#if pwDone}
+        <p class="ok">Password cambiata.</p>
+        <div class="actions"><span class="spacer"></span><button type="button" class="primary" onclick={() => pwDlg.close()}>Chiudi</button></div>
+      {:else}
+        <p class="muted">Utente <b>{ui.user.username}</b>.</p>
+        {#if ui.error}<p class="error" role="alert">{ui.error}</p>{/if}
+        <!-- svelte-ignore a11y_autofocus: inside a modal dialog autofocus is the recommended way to place initial focus -->
+        <input name="old" type="password" placeholder="Password attuale" autocomplete="current-password" required autofocus />
+        <input name="new" type="password" placeholder="Nuova (min. 8)" autocomplete="new-password" minlength="8" required />
+        <input name="again" type="password" placeholder="Ripeti nuova" autocomplete="new-password" required />
+        <div class="actions">
+          <span class="spacer"></span>
+          <button type="button" onclick={() => pwDlg.close()}>Annulla</button>
+          <button class="primary">Cambia</button>
+        </div>
+      {/if}
+    </form>
+  </dialog>
+
   <div class="content">
+    {#if version?.update_available && ui.user.is_admin}
+      <p class="update card">Disponibile la versione <b>{version.latest}</b> (in uso {version.current}).
+        Aggiorna sul server con <code>scripts\update.ps1</code> · <a href={version.url} target="_blank" rel="noopener">note di rilascio</a></p>
+    {/if}
     {#if ui.error}<p class="error" role="alert">{ui.error}</p>{/if}
     <main>
-      {#if route[0] === 'products'}
+      {#if !allowed}
+        <p class="muted">Non hai l'autorizzazione per questa sezione.</p>
+      {:else if route[0] === 'users'}
+        <Users />
+      {:else if route[0] === 'permissions'}
+        <Permissions />
+      {:else if route[0] === 'backup'}
+        <Backup />
+      {:else if route[0] === 'products'}
         <Products />
       {:else if route[0] === 'product'}
         {#key route.join('/')}<Product id={route[1]} rid={route[2] ?? ''} />{/key}
@@ -81,6 +171,8 @@
         {#key route[1]}<Source id={route[1]} />{/key}
       {:else if route[0] === 'documents'}
         <Documents />
+      {:else if route[0] === 'flow'}
+        <Flow />
       {:else if route[0] === 'glossary'}
         <Glossary />
       {:else}
@@ -89,3 +181,4 @@
     </main>
   </div>
 </div>
+{/if}

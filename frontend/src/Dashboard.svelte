@@ -1,7 +1,8 @@
 <script>
   // portfolio overview as on Dependency-Track: headline numbers, open vulnerabilities by severity,
   // objects ranked by inherited risk, source health. Computed from the latest SBOM revision of each object.
-  import { api, ago, num, riskScore, OPEN, SEV_ORDER, SEV_COLOR, SEV_LABEL, sevKey } from './api.svelte.js'
+  import { api, ago, num, riskScore, OPEN } from './api.svelte.js'
+  import { SEV_ORDER, SEV_COLOR, SEV_LABEL, sevKey } from './ui/theme.js'
   import SeverityCounts from './inventory/SeverityCounts.svelte'
   import VulnChart from './inventory/VulnChart.svelte'
   import SevBars from './inventory/SevBars.svelte'

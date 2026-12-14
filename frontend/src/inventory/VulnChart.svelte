@@ -2,10 +2,11 @@
   // Vulnerabilities of an object over time, as on Dependency-Track: open ones stacked by severity, resolved as a line.
   // Rebuilt from finding.created_at / resolved_at (no daily snapshots).
   // ponytail: a reopened finding loses its earlier resolved period; add a snapshot table if that history matters.
-  import { SEV_ORDER, SEV_COLOR as COLOR, SEV_LABEL as LABEL, sevKey, OPEN, num } from '../api.svelte.js'
+  import { OPEN, num } from '../api.svelte.js'
+  import { SEV_ORDER, SEV_COLOR as COLOR, SEV_LABEL as LABEL, sevKey } from '../ui/theme.js'
 
   let { findings } = $props()
-  const RESOLVED = '#1e7a34' // --ok
+  const RESOLVED = "#8fd8a8" // --ok
   const H = 230, PAD = { t: 12, r: 70, b: 26, l: 40 }
 
   let w = $state(800)
@@ -90,7 +91,7 @@
       {#each xLabels as i}
         <text x={x(i + 0.5)} y={H - 8} text-anchor="middle" class="axis">{points[i].day}</text>
       {/each}
-      {#each bands as b (b.s)}<path d={b.d} fill={COLOR[b.s]} stroke="#fff" stroke-width="1.5" stroke-linejoin="round" />{/each}
+      {#each bands as b (b.s)}<path d={b.d} fill={COLOR[b.s]} style:stroke="var(--panel)" stroke-width="1.5" stroke-linejoin="round" />{/each}
       <path d={resolvedLine} fill="none" stroke={RESOLVED} stroke-width="2" stroke-dasharray="5 3" />
       <text x={w - PAD.r + 6} y={y(points.at(-1).resolved) + 4} class="axis">risolte</text>
       {#if openSum(points.at(-1))}<text x={w - PAD.r + 6} y={y(openSum(points.at(-1))) + 4} class="axis">aperte</text>{/if}

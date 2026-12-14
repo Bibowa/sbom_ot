@@ -8,7 +8,7 @@ from ..db import Session, Source, SyncLog, active_source_ids, family
 from ..services import sources
 from ..sync import runner, scheduler
 from .deps import get_or_404
-from .schemas import MembersIn, SourceUpdate
+from .schemas import KeyIn, MembersIn, SourceUpdate
 
 router = APIRouter(prefix="/api")
 
@@ -34,6 +34,17 @@ def update_source(sid: int, body: SourceUpdate):
             return sources.update(s, src, body.model_dump(exclude_none=True))
         except sources.Invalid as e:
             raise HTTPException(e.status, str(e))
+
+
+@router.post("/sources/{sid}/check-key")
+def check_key(sid: int, body: KeyIn):
+    """Verify an NVD API key with NVD without saving it."""
+    with Session() as s:
+        try:
+            sources.check_key(get_or_404(s, Source, sid), body.api_key, strict=True)
+        except sources.Invalid as e:
+            raise HTTPException(e.status, str(e))
+    return {"ok": True}
 
 
 @router.post("/sources/{sid}/members")

@@ -251,7 +251,6 @@ Thumbs.db
 # sbom_ot
 *.db
 /test
-/scripts
-
-# vscode
-/.vscode
+/scripts/*
+!/scripts/update.ps1
+/backups

@@ -65,6 +65,18 @@ systemctl list-timers sbom-ot-update.timer
 journalctl -u sbom-ot-update -n 50
 ```
 
+## Rilasci, aggiornamento e backup
+
+- **Rilascio**: pubblica una release su GitHub con un tag `vX.Y.Z`. Il workflow `.github/workflows/release.yml`
+  costruisce l'immagine, esegue i test e la pubblica su `ghcr.io/bibowa/sbom_ot:vX.Y.Z` (e `:latest`).
+- **Installazione da release**: scarica il sorgente della release (servono solo `docker-compose.yml`, `.env.example`
+  e `scripts/update.ps1`), crea `.env` da `.env.example`, poi `powershell -ExecutionPolicy Bypass -File scripts\update.ps1`.
+- **Aggiornamento**: gli amministratori vedono nell'app un avviso quando esiste una release più recente. Lo stesso
+  `scripts\update.ps1` (o `-Version vX.Y.Z` per una versione precisa) salva un backup in `backups\`, scarica l'immagine
+  e riavvia l'app; se non risponde torna all'immagine precedente.
+- **Backup**: *Amministrazione > Backup* scarica l'intero database (`.dump`) e lo ripristina; il ripristino sostituisce
+  tutti i dati in un'unica transazione (un file non valido non cambia nulla).
+
 ## Sviluppo
 
 Il backend usa solo PostgreSQL: senza `DATABASE_URL` (postgresql+psycopg://…) non parte.

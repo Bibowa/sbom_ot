@@ -1,4 +1,5 @@
 <script>
+  import Tag from './ui/Tag.svelte'
   // device catalog: PLC, HMI, switch… with photo, vendor and order number; tab "review": matching decisions
   import { api, json } from './api.svelte.js'
   import DeviceForm from './inventory/DeviceForm.svelte'
@@ -76,7 +77,7 @@
       <b>{d.name}</b>
       <span class="muted">{[d.vendor, d.model].filter(Boolean).join(' · ') || '—'}</span>
       <code class="uid">{d.uid}</code>
-      {#if d.category}<span class="pill">{d.category}</span>{/if}
+      <Tag value={d.category} />
     </a>
   {:else}
     <p class="muted">{devices.length ? 'Nessun dispositivo corrisponde alla ricerca.' : 'Nessun dispositivo: aggiungine uno.'}</p>
@@ -88,7 +89,7 @@
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .9rem; margin: .8rem 0; }
   .device { display: flex; flex-direction: column; gap: .25rem; margin: 0; text-decoration: none; color: inherit; }
   .device:hover { border-color: var(--accent); }
-  .device .pill, .device .uid { align-self: flex-start; }
+  .device :global(.tag), .device .uid { align-self: flex-start; }
   .tabs a { padding: .45rem .9rem; border-bottom: 2px solid transparent; text-decoration: none; color: var(--ink); }
   .tabs a.on { border-bottom-color: var(--accent); color: var(--accent); font-weight: 600; }
   .ph { height: 9rem; display: flex; align-items: center; justify-content: center; background: var(--bg); border-radius: 4px; margin-bottom: .3rem; }

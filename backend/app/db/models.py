@@ -247,3 +247,28 @@ class Finding(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(default=None)  # set when the status leaves OPEN_STATUSES
     component: Mapped[Component] = relationship(back_populates="findings")
     advisory: Mapped[Advisory] = relationship()
+
+
+# ---------------------------------------------------------------- users
+
+
+class User(Base):
+    """A local account; permissions are keys of auth.PERMISSIONS (who may change what)."""
+    __tablename__ = "app_user"  # "user" is reserved in PostgreSQL
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(100), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(200))
+    permissions: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+    @property
+    def is_admin(self):
+        return "users" in self.permissions
+
+
+class UserSession(Base):
+    """A login: the cookie holds the token, the database only its sha256."""
+    __tablename__ = "user_session"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime]

@@ -99,20 +99,29 @@ def check_location(type, location):
         raise Invalid(msg)
 
 
+def check_key(src, key, strict=False):
+    """Validate an NVD API key (stripped; "" = remove) and return it; raises Invalid.
+    strict: NVD unreachable is an error (the Verifica button) instead of a pass (saving)."""
+    key = key.strip()
+    if src.type != "nvd" and key:
+        raise Invalid("La API key si usa solo con la fonte NVD")
+    if key and not re.fullmatch(r"[A-Za-z0-9-]{8,100}", key):
+        raise Invalid("Formato API key non valido (atteso un UUID come quello inviato da NVD)")
+    try:
+        valid = not key or nvd.check_key(src.location, key)
+    except Exception:
+        if strict:
+            raise Invalid("NVD non raggiungibile: impossibile verificare la key ora", 502)
+        valid = True  # NVD unreachable: save it, the next sync reports a wrong key
+    if not valid:
+        raise Invalid("NVD rifiuta questa API key (Invalid apiKey)")
+    return key
+
+
 def update(s, src, data):
     """Apply the edited settings (only the given keys) after validating them; raises Invalid."""
     if "api_key" in data:
-        data["api_key"] = data["api_key"].strip()
-        if src.type != "nvd" and data["api_key"]:
-            raise Invalid("La API key si usa solo con la fonte NVD")
-        if data["api_key"] and not re.fullmatch(r"[A-Za-z0-9-]{8,100}", data["api_key"]):
-            raise Invalid("Formato API key non valido (atteso un UUID come quello inviato da NVD)")
-        try:
-            valid = not data["api_key"] or nvd.check_key(data.get("location", src.location), data["api_key"])
-        except Exception:
-            valid = True  # NVD unreachable: save it, the next sync reports a wrong key
-        if not valid:
-            raise Invalid("NVD rifiuta questa API key (Invalid apiKey)")
+        data["api_key"] = check_key(src, data["api_key"])
     if "auto_enable" in data:
         if src.type not in GROUP_TYPES:
             raise Invalid("L'attivazione automatica dei nuovi membri vale solo per le fonti gruppo")

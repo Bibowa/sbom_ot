@@ -12,10 +12,12 @@ with sqlalchemy.create_engine(url).begin() as conn:  # fresh schema: migrations 
     conn.exec_driver_sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
 os.environ["DATABASE_URL"] = url
 os.environ["SCHEDULER"] = "off"
+os.environ["ADMIN_PASSWORD"] = "admin-pass"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.feeds import csaf as csaf_feed, cve_info, hms as hms_feed, http, nvd as nvd_feed, osv as osv_feed  # noqa: E402
+from app.api.auth import check_password, hash_password  # noqa: E402
 from app.matching import cpe, purl, versions  # noqa: E402
 from app.matching.normalize import key, order_matches  # noqa: E402
 from app.services import sbom  # noqa: E402
@@ -66,6 +68,7 @@ OSV = {"id": "GHSA-462w-v97r-4m45", "summary": "Jinja2 sandbox escape", "aliases
                      "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "2.10.1"}]}]}]}
 
 # ---- parsers & helpers
+assert check_password("pw", hash_password("pw")) and not check_password("pw2", hash_password("pw"))
 import runpy  # noqa: E402
 runpy.run_module("app.services.devices", run_name="__main__")  # device matching rules
 runpy.run_module("app.services.proneta", run_name="__main__")  # PRONETA scans merge
@@ -74,6 +77,9 @@ assert fmt == "CycloneDX 1.5" and [c["name"] for c in comps] == ["PFC200", "PFC 
 assert comps[0]["model"] == "750-8212" and comps[0]["vendor"] == "WAGO GmbH"
 assert sbom.parse(SPDX)[1][0]["purl"] == "pkg:generic/zlib@1.2.11"
 assert cpe.with_version("cpe:2.3:o:wago:pfc_firmware", "04.02.13") == "cpe:2.3:o:wago:pfc_firmware:04.02.13:*:*:*:*:*:*:*"
+assert cpe.bases("cpe:2.3:h:siemens:scalance_xb208:4.3:*:*:*:*:*:*:*") == [
+    "cpe:2.3:h:siemens:scalance_xb208", "cpe:2.3:o:siemens:scalance_xb208_firmware"]  # hardware CPE also finds its firmware
+assert cpe.bases("cpe:2.3:o:wago:pfc_firmware:04.02.13") == ["cpe:2.3:o:wago:pfc_firmware"]
 assert order_matches(key("750-8212"), "0750821?") and not order_matches(key("750-8100"), "0750821?")
 assert versions.vtuple("1.0rc1") < versions.vtuple("1.0") < versions.vtuple("1.0.1") < versions.vtuple("V1.10")
 assert versions.in_range("3.0.1", si="3.0.0", ee="3.0.2") and not versions.in_range("3.0.8", si="3.0.0", ee="3.0.2")
@@ -191,6 +197,57 @@ class Fake:  # response of the group member lists: aggregator json / OSV ecosyst
 
 
 with TestClient(app) as cli:
+    # ---- login: everything but login/logout needs a session; admins alone change sources, doc types, users
+    assert cli.get("/api/products").status_code == 401 and cli.get("/api/auth/me").status_code == 401
+    assert cli.post("/api/auth/login", json={"username": "admin", "password": "wrong"}).status_code == 401
+    assert cli.post("/api/auth/login", json={"username": "admin", "password": "admin-pass"}).json()["is_admin"]
+    assert cli.get("/api/auth/me").json()["username"] == "admin"
+    assert cli.post("/api/users", json={"username": "op", "password": "short"}).status_code == 400
+    op = cli.post("/api/users", json={"username": "op", "password": "op-pass-1"}).json()
+    assert cli.post("/api/users", json={"username": "op", "password": "op-pass-1"}).status_code == 409
+    admin_id = cli.get("/api/auth/me").json()["id"]
+    assert cli.put(f"/api/users/{admin_id}", json={"permissions": ["portfolio"]}).status_code == 400  # last admin
+    assert op["permissions"] == ["portfolio"] and not op["is_admin"]
+    assert cli.put(f"/api/users/{op['id']}", json={"permissions": ["nope"]}).status_code == 400
+    assert cli.put(f"/api/users/{op['id']}", json={"username": "admin"}).status_code == 409
+    assert {p["key"] for p in cli.get("/api/auth/permissions").json()} == {"portfolio", "sources", "documents", "users"}
+    ro = cli.post("/api/users", json={"username": "ro", "password": "ro-pass-1", "permissions": []}).json()
+    assert cli.put(f"/api/users/{ro['id']}", json={"username": "lettore"}).json()["username"] == "lettore"
+    with TestClient(app) as reader:  # no permissions: reads everything, writes nothing
+        reader.post("/api/auth/login", json={"username": "lettore", "password": "ro-pass-1"})
+        assert reader.get("/api/products").status_code == 200
+        assert reader.post("/api/products", json={"name": "x"}).status_code == 403
+        assert reader.put("/api/auth/password", json={"old": "ro-pass-1", "new": "ro-pass-2"}).status_code == 200
+    cli.delete(f"/api/users/{ro['id']}")
+    assert cli.delete(f"/api/users/{admin_id}").status_code == 400  # self
+    with TestClient(app) as other:
+        other.post("/api/auth/login", json={"username": "op", "password": "op-pass-1"})
+        assert other.get("/api/sources").status_code == 200 and other.get("/api/doc-types").status_code == 200
+        assert other.post("/api/doc-types", json={"name": "x"}).status_code == 403
+        assert other.post("/api/sources/sync-all").status_code == 403 and other.get("/api/users").status_code == 403
+        assert other.put("/api/auth/password", json={"old": "bad", "new": "op-pass-2"}).status_code == 400
+        assert other.put("/api/auth/password", json={"old": "op-pass-1", "new": "op-pass-2"}).status_code == 200
+        cli.put(f"/api/users/{op['id']}", json={"password": "op-pass-3"})  # reset: logged out everywhere
+        assert other.get("/api/auth/me").status_code == 401
+        other.post("/api/auth/login", json={"username": "op", "password": "op-pass-3"})
+        other.post("/api/auth/logout")
+        assert other.get("/api/auth/me").status_code == 401
+    assert cli.delete(f"/api/users/{op['id']}").json() == {"ok": True}
+
+    # ---- version: dev build, no GitHub call; release tags compare numerically
+    assert cli.get("/api/version").json() == {"current": "dev", "latest": None, "url": None, "update_available": False}
+    from app.api.version import newer
+    assert newer("v1.10.0", "v1.9.2") and not newer("v1.2.0", "v1.2.0") and not newer("v9.0.0", "dev")
+
+    # ---- backup: download, change something, restore -> the change is gone; a bad file changes nothing
+    dump = cli.get("/api/backup")
+    assert dump.status_code == 200 and dump.content[:5] == b"PGDMP"
+    tmp_pid = cli.post("/api/products", json={"name": "dopo-il-backup"}).json()["id"]
+    assert cli.post("/api/backup/restore", files={"file": ("x.dump", b"not a dump")}).status_code == 400
+    assert cli.get(f"/api/products/{tmp_pid}").status_code == 200
+    assert cli.post("/api/backup/restore", files={"file": ("b.dump", dump.content)}).json() == {"ok": True}
+    assert cli.get(f"/api/products/{tmp_pid}").status_code == 404  # same session: the backup holds it
+
     top = {s["name"]: s for s in cli.get("/api/sources").json()}
     assert len(top) == 9 and top["ENISA EUVD KEV"]["type"] == "euvd_kev" and top["CERT@VDE"]["group"] and top["HMS Networks (Anybus, Ewon, Ixxat)"]["type"] == "hms"
     assert top["CERT@VDE"]["group"] and top["OSV"]["group"] and not top["NVD"]["group"]
@@ -622,6 +679,7 @@ with Session() as s:
     assert src.status == "interrotto" and src.watermark.startswith("full|") and not src.watermark.endswith("|20000"), src.watermark
 
 with TestClient(app) as cli:
+    cli.post("/api/auth/login", json={"username": "admin", "password": "admin-pass"})
     log = cli.get("/api/sync-log").json()
     assert log[0]["status"] == "interrotto" and log[0]["source_name"] == "NVD" and log[0]["ended_at"]
     assert {x["status"] for x in cli.get("/api/sync-log", params={"source_id": nid}).json()} == {"ok", "errore", "interrotto"}
@@ -642,9 +700,13 @@ with TestClient(app) as cli:
     nvd_feed.check_key = lambda url, key: key != "00000000-0000-0000-0000-000000000000"
     assert cli.put(f"/api/sources/{nid}", json={"api_key": "00000000-0000-0000-0000-000000000000"}).status_code == 400
     assert cli.put(f"/api/sources/{nid}", json={"api_key": "bad key!"}).status_code == 400
+    # Verifica: same checks, nothing saved
+    assert cli.post(f"/api/sources/{nid}/check-key", json={"api_key": "00000000-0000-0000-0000-000000000000"}).status_code == 400
+    assert cli.post(f"/api/sources/{nid}/check-key", json={"api_key": "11111111-2222-3333-4444-555555555555"}).json() == {"ok": True}
+    assert cli.get(f"/api/sources/{nid}").json()["api_key_origin"] != "fonte"
     r = cli.put(f"/api/sources/{nid}", json={"api_key": " 11111111-2222-3333-4444-555555555555 "}).json()
-    assert r["api_key"] is True and r["api_key_origin"] == "fonte" and "5555" not in json.dumps(r)
-    assert "5555" not in cli.get("/api/sources").text
+    assert r["api_key"] is True and r["api_key_origin"] == "fonte" and "4444-5555" not in json.dumps(r)
+    assert "4444-5555" not in cli.get("/api/sources").text
     with Session() as s:
         assert s.get(Source, nid).api_key == "11111111-2222-3333-4444-555555555555"
     kev_id = next(x["id"] for x in cli.get("/api/sources").json() if x["type"] == "kev")

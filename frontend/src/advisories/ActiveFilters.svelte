@@ -1,5 +1,5 @@
 <script>
-  import { epssText } from '../api.svelte.js'
+  import { epssText } from '../ui/theme.js'
 
   let { f, active, sources, onclear, onreset, onsave } = $props()
 
