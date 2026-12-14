@@ -1,7 +1,9 @@
 <script>
+  import Tag from './ui/Tag.svelte'
   // one device of the catalog: read-only view; "Modifica" makes details and photo editable, "Salva" saves both
   import { api, json, imageWords, imageSearchUrl } from './api.svelte.js'
   import DeviceForm from './inventory/DeviceForm.svelte'
+  import { cutoutWhite } from './ui/cutout.js'
 
   let { id, edit: startEdit = false } = $props()
   let d = $state(null)
@@ -11,11 +13,13 @@
   // photo changes are staged until "Salva": a new file, or the removal of the current one
   let photo = $state(null)
   let dropPhoto = $state(false)
+  let other = $state(null)  // the alternative to `photo`: the file as given or its cutout
+  let isCut = $state(false)
   let preview = $derived(photo ? URL.createObjectURL(photo) : null)
   $effect(() => () => preview && URL.revokeObjectURL(preview))
 
   async function load() { d = await api(`/devices/${id}`) }
-  function edit(on) { editing = on; photo = null; dropPhoto = false }
+  function edit(on) { editing = on; photo = other = null; dropPhoto = false }
   async function save(data) {
     busy = true
     try {
@@ -36,7 +40,15 @@
     await api(`/devices/${id}`, { method: 'DELETE' })
     location.hash = '#/devices'
   }
-  function pick(file) { if (file?.type.startsWith('image/')) { photo = file; dropPhoto = false } }
+  // a new photo loses its white background (transparent PNG); "Mantieni sfondo" goes back to the file as given
+  async function pick(file) {
+    if (!file?.type.startsWith('image/')) return
+    dropPhoto = false
+    const cut = await cutoutWhite(file).catch(() => file)
+    photo = cut
+    other = cut === file ? null : file
+    isCut = !!other
+  }
   // in edit mode an image copied from the browser (right click > Copy image) and pasted here becomes the photo
   function paste(e) {
     if (!editing || ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return
@@ -58,7 +70,7 @@
 {#if d}
   <div class="crumbs"><a href="#/devices">Dispositivi</a> › {d.name}</div>
   <div class="page-head">
-    <h1>{d.name}</h1>{#if d.category}<span class="pill">{d.category}</span>{/if}
+    <h1>{d.name}</h1><Tag value={d.category} />
     <span class="spacer"></span>
     {#if editing}<button class="small" onclick={() => edit(false)} disabled={busy}>Annulla</button>
     {:else}<button class="small" onclick={() => edit(true)}>Modifica</button>
@@ -81,7 +93,9 @@
             <a class="button small" href={imageSearchUrl(d)} target="_blank" rel="noopener noreferrer"
                title={`Cerca su Google Immagini: ${imageWords(d)}`}>Cerca immagini ↗</a>
           {/if}
-          {#if shown}<button class="small link danger" onclick={() => { photo = null; dropPhoto = true }}>Rimuovi foto</button>{/if}
+          {#if other}<button class="small" onclick={() => { [photo, other] = [other, photo]; isCut = !isCut }}
+            title="Lo sfondo bianco viene reso trasparente al caricamento">{isCut ? 'Mantieni sfondo' : 'Scontorna'}</button>{/if}
+          {#if shown}<button class="small link danger" onclick={() => { photo = other = null; dropPhoto = true }}>Rimuovi foto</button>{/if}
         </div>
         {#if photo || dropPhoto}<p class="muted">Modifica della foto non ancora salvata.</p>{/if}
         {#if imageWords(d)}<p class="muted">Ricerca: <b>{imageWords(d)}</b> ({d.cpe ? 'dalla CPE' : 'senza CPE: produttore, nome e codice'}).

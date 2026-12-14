@@ -36,7 +36,8 @@ def scan(s, r, comps=None, prune=False):
     by_base = defaultdict(list)
     for c in comps:
         if c.cpe:
-            by_base[cpe.base(c.cpe)].append(c)
+            for b in cpe.bases(c.cpe):
+                by_base[b].append(c)
     for part in chunks(by_base):
         q = select(AdvisoryCpe).join(Advisory).where(Advisory.source_id.in_(active), AdvisoryCpe.base.in_(part))
         for m in s.scalars(q):

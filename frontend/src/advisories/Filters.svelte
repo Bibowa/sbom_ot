@@ -1,5 +1,7 @@
 <script>
-  import { num, SEVERITIES } from '../api.svelte.js'
+  import Tag from '../ui/Tag.svelte'
+  import { num } from '../api.svelte.js'
+  import { SEVERITIES } from '../ui/theme.js'
 
   let { f = $bindable(), more = $bindable(), summary, advancedOn, reload, later } = $props()
 
@@ -18,7 +20,7 @@
 <div class="row chips">
   <strong>Categoria</strong>
   {#each Object.entries(summary.categories) as [c, n]}
-    <button class:on={f.category === c} onclick={() => toggle('category', c)}>{c} · {num(n)}</button>
+    <button class:on={f.category === c} onclick={() => toggle('category', c)}><Tag value={c} /> {num(n)}</button>
   {/each}
 </div>
 <div class="row chips">

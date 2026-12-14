@@ -1,5 +1,7 @@
 <script>
-  import { api, when, sevClass, safeUrl, epssText, epssClass, euvdUrl } from './api.svelte.js'
+  import Sev from './ui/Sev.svelte'
+  import Epss from './ui/Epss.svelte'
+  import { api, when, safeUrl, euvdUrl } from './api.svelte.js'
 
   let { pk } = $props()
   let a = $state(null)
@@ -10,11 +12,11 @@
 
 {#if a}
   <div class="crumbs"><a href="#/advisories">Vulnerabilità</a> › {a.id}</div>
-  <h1>{a.id} <span class="badge {sevClass(a.severity)}">{a.severity || 'n.d.'}{a.cvss != null ? ` ${a.cvss}` : ''}</span></h1>
+  <h1>{a.id} <Sev severity={a.severity} cvss={a.cvss} /></h1>
   <p><strong>{a.title}</strong></p>
 
   {#if a.kev || a.eukev || a.epss != null || a.euvd_ids.length}
-    <section class="card" style={a.kev || a.eukev ? 'border-left:4px solid #4a0d67' : ''}>
+    <section class="card" style={a.kev || a.eukev ? 'border-left:3px solid var(--xpl)' : ''}>
       <h3>Priorità di sfruttamento</h3>
       <dl>
         {#each a.cve_info as i (i.cve)}
@@ -27,7 +29,7 @@
             {#if i.euvd_sources.includes('eukev')}<div><span class="badge eukev">EU KEV</span> sfruttata attivamente secondo ENISA, in elenco dal {i.euvd_added}</div>
             {:else if i.euvd_added}<div class="muted">nel dump KEV di ENISA dal {i.euvd_added} (da CISA KEV)</div>{/if}
             {#if i.euvd_id}<div class="muted">EUVD: <a href={euvdUrl(i.euvd_id)} target="_blank" rel="noreferrer">{i.euvd_id}</a></div>{/if}
-            {#if i.epss != null}<div>EPSS <span class="badge {epssClass(i.epss)}">{epssText(i.epss)}</span>
+            {#if i.epss != null}<div>EPSS <Epss value={i.epss} />
               <span class="muted">probabilità di sfruttamento nei prossimi 30 giorni · percentile {Math.round(i.epss_pct * 100)}</span></div>{/if}
           </dd>
         {/each}
@@ -53,7 +55,7 @@
 
   {#if a.related.length}
     <h2>Stessa vulnerabilità in altre fonti</h2>
-    <ul>{#each a.related as r (r.pk)}<li><a href={`#/advisory/${r.pk}`}>{r.id}</a> <span class="badge {sevClass(r.severity)}">{r.severity || 'N.D.'} {r.cvss ?? ''}</span> <span class="muted">{r.source}</span></li>{/each}</ul>
+    <ul>{#each a.related as r (r.pk)}<li><a href={`#/advisory/${r.pk}`}>{r.id}</a> <Sev severity={r.severity} cvss={r.cvss} /> <span class="muted">{r.source}</span></li>{/each}</ul>
   {/if}
 
   <h2>Componenti dell'inventario colpiti ({a.findings.length})</h2>

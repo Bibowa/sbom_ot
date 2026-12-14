@@ -1,9 +1,13 @@
-export const ui = $state({ error: '' })
+import { sevKey } from './ui/theme.js'
+
+// user: undefined while checking the session, null = show the login page
+export const ui = $state({ error: '', user: undefined })
 
 export async function api(path, opts = {}) {
   ui.error = ''
   const r = await fetch('/api' + path, opts)
   const body = r.headers.get('content-type')?.includes('json') ? await r.json() : null
+  if (r.status === 401) ui.user = null
   if (!r.ok) {
     ui.error = typeof body?.detail === 'string' ? body.detail : r.statusText
     throw new Error(ui.error)
@@ -28,19 +32,8 @@ export const dur = (sec) => (sec == null ? '' : sec < 60 ? `${sec} s` : sec < 36
 
 export const num = (n) => (n == null ? '' : Number(n).toLocaleString('it-IT'))
 
-// EPSS: probability of exploitation in the next 30 days
-export const epssText = (e) => (e == null ? '' : `${(e * 100).toFixed(e < 0.01 ? 2 : 1)}%`)
-export const epssClass = (e) => (e == null ? '' : e >= 0.1 ? 'epss-hi' : e >= 0.01 ? 'epss-mid' : '')
+export const OPEN = ['in_triage', 'affected']  // finding states still to handle
 
-export const SEVERITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'NONE', 'N.D.']  // N.D.: the source gives no severity
-export const sevClass = (s) => ({ CRITICAL: 'crit', HIGH: 'high', MEDIUM: 'med', LOW: 'low' })[s] ?? ''
-// inventory charts and counters: NONE and missing severities fold into N.D.
-export const SEV_ORDER = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'N.D.']
-export const sevKey = (s) => (SEV_ORDER.includes(s) ? s : 'N.D.')
-export const OPEN = ['in_triage', 'affected']
-// one-hue ordinal ramp (darkest = most severe), validated with the dataviz palette script; N.D. neutral gray
-export const SEV_COLOR = { CRITICAL: '#5c0a16', HIGH: '#9b1c28', MEDIUM: '#d4453f', LOW: '#ec8a80', 'N.D.': '#a3a9b4' }
-export const SEV_LABEL = { CRITICAL: 'Critiche', HIGH: 'Alte', MEDIUM: 'Medie', LOW: 'Basse', 'N.D.': 'N.D.' }
 // inherited risk score as in Dependency-Track: critical 10, high 5, medium 3, low 1, unassigned 5
 const WEIGHT = { CRITICAL: 10, HIGH: 5, MEDIUM: 3, LOW: 1, 'N.D.': 5 }
 export const riskScore = (open = {}) => Object.entries(open).reduce((a, [s, n]) => a + WEIGHT[sevKey(s)] * n, 0)
@@ -61,11 +54,6 @@ export const COUNT_LABEL = { kev: 'CVE in KEV', euvd_kev: 'CVE nel dump ENISA', 
 export const ENRICH_TYPES = ['kev', 'euvd_kev', 'epss'] // these enrich CVEs, they produce no advisories
 export const euvdUrl = (id) => `https://euvd.enisa.europa.eu/vulnerability/${encodeURIComponent(id)}`
 export const isActive = (s) => s.running || s.status === 'in coda'
-export function sourcePill(s) {
-  if (s.running) return ['run', 'in corso']
-  return { ok: ['ok', 'ok'], errore: ['err', 'errore'], 'in coda': ['queue', 'in coda'] }[s.status] ?? ['', s.status]
-}
-export const logPill = (st) => ({ ok: 'ok', errore: 'err', 'in corso': 'run', interrotto: 'queue' })[st] ?? ''
 
 // advisory links come from external feeds: never render javascript:/data: hrefs
 export const safeUrl = (u) => (/^https?:\/\//i.test(u ?? '') ? u : undefined)

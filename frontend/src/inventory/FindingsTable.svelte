@@ -1,6 +1,8 @@
 <script>
+  import Sev from '../ui/Sev.svelte'
+  import Epss from '../ui/Epss.svelte'
   // findings with triage (status + justification), most urgent first
-  import { api, json, sevClass, epssText, epssClass, OPEN } from '../api.svelte.js'
+  import { api, json, OPEN } from '../api.svelte.js'
 
   let { findings, showComponent = false } = $props()
   const STATUSES = ['in_triage', 'affected', 'not_affected', 'fixed', 'false_positive']
@@ -41,8 +43,8 @@
         {#if f.advisory.kev}<span class="badge kev" title={`CISA KEV · scadenza ${f.advisory.kev_due}`}>KEV</span>{/if}
         {#if f.advisory.eukev}<span class="badge eukev" title={`EU KEV di ENISA · dal ${f.advisory.eukev_added}`}>EU KEV</span>{/if}
         {#if f.advisory.cves.length && f.advisory.cves[0] !== f.advisory.id}<div class="muted">{f.advisory.cves.slice(0, 3).join(', ')}{f.advisory.cves.length > 3 ? '…' : ''}</div>{/if}</td>
-      <td class="nowrap"><span class="badge {sevClass(f.advisory.severity)}">{f.advisory.severity || 'N.D.'}{f.advisory.cvss != null ? ` ${f.advisory.cvss}` : ''}</span></td>
-      <td class="num">{#if f.advisory.epss != null}<span class="badge {epssClass(f.advisory.epss)}">{epssText(f.advisory.epss)}</span>{/if}</td>
+      <td class="nowrap"><Sev severity={f.advisory.severity} cvss={f.advisory.cvss} /></td>
+      <td class="num"><Epss value={f.advisory.epss} /></td>
       <td class="muted">{f.advisory.source} · {f.matched_by}</td>
       <td><div class="clip" title={f.advisory.title}>{f.advisory.title}</div></td>
       <td><select bind:value={f.status} onchange={() => save(f)} aria-label="Stato">

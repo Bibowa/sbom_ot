@@ -1,7 +1,8 @@
 <script>
   // horizontal bars of open vulnerabilities, stacked by severity (most severe first), total as a direct label.
   // rows: [{ key, label, sub?, onclick?, counts: { CRITICAL: n, … } }], already sorted
-  import { SEV_ORDER, SEV_COLOR, SEV_LABEL, num } from '../api.svelte.js'
+  import { num } from '../api.svelte.js'
+  import { SEV_ORDER, SEV_COLOR, SEV_LABEL } from '../ui/theme.js'
   let { rows, empty = 'Nessuna vulnerabilità aperta.' } = $props()
 
   const total = (r) => SEV_ORDER.reduce((a, s) => a + (r.counts[s] ?? 0), 0)

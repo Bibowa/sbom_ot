@@ -1,6 +1,7 @@
 <script>
   // open findings of a component / object as one badge per severity: CRIT 2  HIGH 5 …
-  import { SEV_ORDER, sevKey, sevClass } from '../api.svelte.js'
+  import { SEV_ORDER, sevKey } from '../ui/theme.js'
+  import Sev from '../ui/Sev.svelte'
 
   let { open = {}, resolved = 0 } = $props()
   const SHORT = { CRITICAL: 'CRIT', HIGH: 'HIGH', MEDIUM: 'MED', LOW: 'LOW', 'N.D.': 'N.D.' }
@@ -8,7 +9,7 @@
 </script>
 
 <span class="sevs">
-  {#each SEV_ORDER.filter((s) => counts[s]) as s}<span class="badge {sevClass(s)}" title={`${counts[s]} aperte con severità ${s}`}>{SHORT[s]} {counts[s]}</span>{/each}
+  {#each SEV_ORDER.filter((s) => counts[s]) as s}<Sev severity={s} title={`${counts[s]} aperte con severità ${s}`}>{SHORT[s]} {counts[s]}</Sev>{/each}
   {#if !Object.keys(counts).length}<span class="muted">nessuna aperta</span>{/if}
   {#if resolved}<span class="muted" title="Risolte, non affette o falsi positivi">· {resolved} risolte</span>{/if}
 </span>

@@ -1,4 +1,5 @@
 <script>
+  import Tag from './ui/Tag.svelte'
   // inventory: machines, plants and software, each defined by its SBOM (a set of devices and software)
   import { api, json, num, riskScore } from './api.svelte.js'
   import SeverityCounts from './inventory/SeverityCounts.svelte'
@@ -50,7 +51,7 @@
     {@const r = p.releases[0]}
     <tr>
       <td><a href={`#/product/${p.id}`}><b>{p.name}</b></a>{#if p.description}<div class="muted clip">{p.description}</div>{/if}</td>
-      <td><span class="pill">{p.kind}</span></td>
+      <td><Tag value={p.kind} /></td>
       <td>{p.order_ref}</td>
       <td>{r?.version ?? '—'}{#if p.releases.length > 1}<span class="muted"> ({p.releases.length} rev.)</span>{/if}</td>
       <td class="num">{r?.components ?? ''}</td>

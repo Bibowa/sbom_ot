@@ -55,7 +55,7 @@
 <style>
   .picker { width: min(40rem, 92vw); max-height: 80vh; padding: 0; border: 1px solid var(--line-2); border-radius: 6px; }
   .picker::backdrop { background: rgb(0 0 0 / .35); }
-  .head { display: flex; gap: .5rem; padding: .75rem; border-bottom: 1px solid var(--line-2); position: sticky; top: 0; background: var(--bg, #fff); }
+  .head { display: flex; gap: .5rem; padding: .75rem; border-bottom: 1px solid var(--line-2); position: sticky; top: 0; background: var(--panel); }
   .head input { flex: 1; }
   ul { list-style: none; margin: 0; padding: .25rem 0; }
   li.group { padding: .5rem .75rem .2rem; font-size: .75rem; text-transform: uppercase; color: var(--muted); }
