@@ -15,9 +15,29 @@
   <h1>{a.id} <Sev severity={a.severity} cvss={a.cvss} /></h1>
   <p><strong>{a.title}</strong></p>
 
+  <section class="card">
+    <dl>
+      <dt>Fonte</dt><dd>{#if a.group_id}<a href={`#/source/${a.group_id}`}>{a.group}</a> › {/if}<a href={`#/source/${a.source_id}`}>{a.source}</a>
+        <span class="muted">({a.source_type.toUpperCase()} · {a.category})</span></dd>
+      <dt>Link</dt><dd>{#if a.url}<a href={safeUrl(a.url)} target="_blank" rel="noreferrer">{a.url}</a>{/if}</dd>
+      {#if a.cves.length}<dt>CVE</dt><dd>{a.cves.join(', ')}</dd>{/if}
+      {#if a.cwes.length}<dt>CWE</dt><dd>{#each a.cwes as c, i}{i ? ', ' : ''}<a href={`https://cwe.mitre.org/data/definitions/${c.slice(4)}.html`} target="_blank" rel="noreferrer">{c}</a>{/each}</dd>{/if}
+      {#if a.vector}<dt>Vettore</dt><dd><code>{a.vector}</code></dd>{/if}
+      <dt>Pubblicato</dt><dd>{when(a.published)}</dd>
+      <dt>Modificato</dt><dd>{when(a.modified)}</dd>
+    </dl>
+  </section>
+
+  {#if a.description && a.description !== a.title}<h2>Descrizione</h2><pre>{a.description}</pre>{/if}
+  {#if a.remediation}<h2>Rimedio indicato dal produttore</h2><pre>{a.remediation}</pre>{/if}
+
   {#if a.kev || a.eukev || a.epss != null || a.euvd_ids.length}
-    <section class="card" style={a.kev || a.eukev ? 'border-left:3px solid var(--xpl)' : ''}>
-      <h3>Priorità di sfruttamento</h3>
+    <!-- closed by default; the summary keeps the badges visible -->
+    <details class="card" style={a.kev || a.eukev ? 'border-left:3px solid var(--xpl)' : ''}>
+      <summary>Priorità di sfruttamento
+        {#if a.kev}<span class="badge kev">KEV</span>{/if}
+        {#if a.eukev}<span class="badge eukev">EU KEV</span>{/if}
+        {#if a.epss != null}<Epss value={a.epss} />{/if}</summary>
       <dl>
         {#each a.cve_info as i (i.cve)}
           <dt>{i.cve}</dt>
@@ -34,24 +54,8 @@
           </dd>
         {/each}
       </dl>
-    </section>
+    </details>
   {/if}
-
-  <section class="card">
-    <dl>
-      <dt>Fonte</dt><dd>{#if a.group_id}<a href={`#/source/${a.group_id}`}>{a.group}</a> › {/if}<a href={`#/source/${a.source_id}`}>{a.source}</a>
-        <span class="muted">({a.source_type.toUpperCase()} · {a.category})</span></dd>
-      <dt>Link</dt><dd>{#if a.url}<a href={safeUrl(a.url)} target="_blank" rel="noreferrer">{a.url}</a>{/if}</dd>
-      {#if a.cves.length}<dt>CVE</dt><dd>{a.cves.join(', ')}</dd>{/if}
-      {#if a.cwes.length}<dt>CWE</dt><dd>{#each a.cwes as c, i}{i ? ', ' : ''}<a href={`https://cwe.mitre.org/data/definitions/${c.slice(4)}.html`} target="_blank" rel="noreferrer">{c}</a>{/each}</dd>{/if}
-      {#if a.vector}<dt>Vettore</dt><dd><code>{a.vector}</code></dd>{/if}
-      <dt>Pubblicato</dt><dd>{when(a.published)}</dd>
-      <dt>Modificato</dt><dd>{when(a.modified)}</dd>
-    </dl>
-  </section>
-
-  {#if a.description && a.description !== a.title}<h2>Descrizione</h2><pre>{a.description}</pre>{/if}
-  {#if a.remediation}<h2>Rimedio indicato dal produttore</h2><pre>{a.remediation}</pre>{/if}
 
   {#if a.related.length}
     <h2>Stessa vulnerabilità in altre fonti</h2>

@@ -18,6 +18,9 @@ class Product(Base):
     kind: Mapped[str] = mapped_column(String(20), default="macchina")  # macchina | impianto | software
     order_ref: Mapped[str] = mapped_column(String(100), default="")  # riferimento commessa
     notes: Mapped[str] = mapped_column(Text, default="")
+    # canvas tab: segments (named rectangles) and component positions, keyed by vendor|name|tag so the layout
+    # carries over to the next SBOM revision (bom-refs change at every export, versions change by design)
+    canvas: Mapped[dict] = mapped_column(JSON, default=dict)
     releases: Mapped[list["Release"]] = relationship(back_populates="product", cascade="all, delete-orphan")
     documents: Mapped[list["ProductDocument"]] = relationship(back_populates="product", cascade="all, delete-orphan")
 

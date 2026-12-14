@@ -1,3 +1,5 @@
+name: sbom_ot   # fixed, so the updater (which sees the files in /project) drives the same project
+
 services:
   db:
     image: postgres:17
@@ -16,7 +18,7 @@ services:
   app:
     build: .
     # local build: sbom_ot-app:latest (scripts/ci.ps1 tests it before deploying);
-    # installations from GitHub releases: SBOM_OT_IMAGE=ghcr.io/bibowa/sbom_ot:<tag> in .env, set by scripts/update.ps1
+    # installations from GitHub releases: SBOM_OT_IMAGE=ghcr.io/bibowa/sbom_ot:<tag> in .env, set by the updater
     image: ${SBOM_OT_IMAGE:-sbom_ot-app:latest}
     restart: unless-stopped   # starts with Docker; also retries if the db is not ready yet
     environment:
@@ -25,9 +27,22 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}   # first start only: password of the 'admin' user (random, in the log, if empty)
     ports:
       - "127.0.0.1:8000:8000"   # localhost only: plain http, no TLS; put an https proxy in front before exposing it
+    volumes:
+      - updates:/updates   # update requests to the updater, its progress back
     depends_on:
       db:
         condition: service_healthy
 
+  # installs a release on request from the app (scripts/updater.sh); the only service with the Docker socket
+  updater:
+    image: docker:27-cli
+    restart: unless-stopped
+    entrypoint: ["sh", "/project/scripts/updater.sh"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./:/project
+      - updates:/updates
+
 volumes:
   pgdata:
+  updates:

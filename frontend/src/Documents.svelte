@@ -1,6 +1,7 @@
 <script>
   // document types the inventory objects may need, and their templates
   import { api, json } from './api.svelte.js'
+  import FilePick from './ui/FilePick.svelte'
 
   let types = $state([])
   let adding = $state(false)
@@ -59,7 +60,7 @@
 {#if adding}
   <form class="card docform" onsubmit={create}>
     <label>Nome <input name="name" required placeholder="es. Dichiarazione CE" /></label>
-    <label>Template (facoltativo) <input name="template" type="file" /></label>
+    <label>Template (facoltativo) <FilePick name="template" /></label>
     <label class="full">Descrizione <input name="description" /></label>
     <div class="full"><button class="primary">Crea</button></div>
   </form>

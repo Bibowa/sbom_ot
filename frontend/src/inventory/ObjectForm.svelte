@@ -1,6 +1,7 @@
 <script>
   // create / edit an inventory object; with `sbom` it also asks for the first SBOM revision
   import { api } from '../api.svelte.js'
+  import FilePick from '../ui/FilePick.svelte'
   let { value = {}, onsave, label, sbom = false } = $props()
   // svelte-ignore state_referenced_locally
   let f = $state({ name: '', kind: 'macchina', order_ref: '', description: '', notes: '', vendor: '', ...value,
@@ -28,7 +29,7 @@
   </fieldset>
   {#if sbom}
     <label>Revisione SBOM <input name="version" value="1.0" required /></label>
-    <label class="full">File SBOM (CycloneDX o SPDX JSON, facoltativo) <input name="file" type="file" accept=".json" /></label>
+    <label class="full">File SBOM (CycloneDX o SPDX JSON, facoltativo) <FilePick name="file" accept=".json" /></label>
   {/if}
   <div class="full"><button class="primary">{label}</button></div>
 </form>
