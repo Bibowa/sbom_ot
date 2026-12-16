@@ -79,7 +79,7 @@
       ['VEX', 'Vulnerability Exploitability eXchange',
         "Dichiarazione del produttore su se un prodotto è davvero colpito da una vulnerabilità presente in un suo componente. Stati tipici: not_affected (con giustificazione), affected, fixed, under_investigation. Evita ai clienti di inseguire falsi positivi."],
       ['Justification', 'Giustificazione VEX',
-        'Motivo di un not_affected: es. codice vulnerabile assente, codice non raggiungibile, richiede una configurazione non usata, protetto da una contromisura. L\'app la chiede quando imposti "non affetto".'],
+        'Motivo di un not_affected: es. codice vulnerabile assente, codice non raggiungibile, richiede una configurazione non usata, protetto da una contromisura. L\'app la chiede quando imposti "Non vulnerabile" o "Falso positivo".'],
       ['OWASP', 'Open Worldwide Application Security Project', 'Fondazione no-profit per la sicurezza del software: CycloneDX, Dependency-Track, OWASP Top 10.'],
       ['HBOM / FBOM', 'Hardware / Firmware Bill of Materials', "Varianti della SBOM per l'hardware e per il firmware di un dispositivo."],
     ]},
@@ -118,7 +118,7 @@
       ['PoC / Exploit', 'Proof of Concept / codice di sfruttamento', 'Codice che dimostra o sfrutta la vulnerabilità; la sua disponibilità pubblica alza molto il rischio (e l\'EPSS).'],
     ]},
     { short: 'sbom_ot', title: "Termini usati in sbom_ot", items: [
-      ['Finding', 'Corrispondenza', "Un'advisory abbinata a un componente della SBOM di un oggetto (macchina, impianto, software). Si fa il triage impostando lo stato: da valutare, affetto, non affetto (con giustificazione), risolto."],
+      ['Finding', 'Corrispondenza', "Un'advisory abbinata a un componente della SBOM di un oggetto (macchina, impianto, software). Si fa il triage impostando lo stato: da valutare, vulnerabile, non vulnerabile o falso positivo (con giustificazione), risolta."],
       ['Matching', 'Abbinamento', "Come un componente viene collegato a un'advisory: cpe (CPE e intervallo di versioni NVD), purl (pacchetto OSV), model (codice d'ordine nei prodotti CSAF), name (nome e versione, ultimo tentativo)."],
       ['Gruppo', 'Fonte con membri', "Fonte che raccoglie molte fonti dello stesso tipo e ne legge l'elenco da sola: CERT@VDE (produttori dell'aggregatore) e OSV (ecosistemi). I membri si attivano singolarmente."],
       ['Watermark', 'Punto di ripresa', "Dove riprende il prossimo download: per NVD la data dell'ultima modifica scaricata, per CSAF la data dell'ultimo documento, per OSV/KEV/EPSS l'ETag del file."],

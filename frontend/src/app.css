@@ -340,6 +340,9 @@ th[aria-sort] .sort { color: var(--accent); }
 .pill.err { background: var(--err-bg); color: var(--err); border-color: transparent; }
 .pill.run { background: var(--accent-bg); color: var(--accent); border-color: transparent; }
 .pill.queue { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+/* status picker in a table: pill colours, with a border so it reads as a control */
+select.pill.pill { border-color: color-mix(in srgb, currentColor 45%, transparent); padding: .25rem .45rem; cursor: pointer; }
+select.pill option { background: var(--panel-2); color: var(--ink); }
 .pill.run::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; animation: pulse 1s infinite alternate; }
 @keyframes pulse { from { opacity: 1; } to { opacity: .25; } }
 

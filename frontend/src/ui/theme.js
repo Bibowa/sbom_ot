@@ -18,6 +18,15 @@ export const catHue = (s = '') => CAT_HUES[[...String(s).toLowerCase()].reduce((
 export const epssText = (e) => (e == null ? '' : `${(e * 100).toFixed(e < 0.01 ? 2 : 1)}%`)
 export const epssClass = (e) => (e == null ? '' : e >= 0.1 ? 'epss-hi' : e >= 0.01 ? 'epss-mid' : '')
 
+// triage status of a finding (backend value -> Italian label, pill class): sand = to do, rose = confirmed, mint = closed, gray = wrong match
+export const TRIAGE = {
+  in_triage: ['Da valutare', 'queue'],
+  affected: ['Vulnerabile', 'err'],
+  not_affected: ['Non vulnerabile', 'ok'],
+  fixed: ['Risolta', 'ok'],
+  false_positive: ['Falso positivo', ''],
+}
+
 // status pills
 export function sourcePill(s) {
   if (s.running) return ['run', 'in corso']

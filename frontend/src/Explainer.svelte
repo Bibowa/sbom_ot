@@ -6,7 +6,7 @@
     ['I bollettini di sicurezza', 'L\'app tiene una copia aggiornata delle vulnerabilità pubblicate da NVD, OSV e dai produttori.'],
     ['Il confronto', 'Per ogni bollettino si chiede: è lo stesso prodotto? La versione installata è tra quelle colpite?'],
     ['L\'avviso', 'Se la risposta è sì nasce un «finding»: un avviso che qualcuno deve valutare.'],
-    ['La decisione', 'Una persona decide: vulnerabile (serve un rimedio), non vulnerabile, falso positivo o risolto.'],
+    ['La decisione', 'Una persona decide: vulnerabile (serve un rimedio), non vulnerabile, falso positivo o risolta.'],
     ['La consegna', 'Le decisioni finiscono nella SBOM esportata (VEX), pronta da consegnare al cliente.'],
     ['Il ciclo continua', 'Quando escono nuovi bollettini il confronto si ripete da solo: le decisioni già prese restano.'],
   ]

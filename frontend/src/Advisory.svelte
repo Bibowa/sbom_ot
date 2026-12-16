@@ -1,9 +1,10 @@
 <script>
   import Sev from './ui/Sev.svelte'
   import Epss from './ui/Epss.svelte'
+  import { TRIAGE } from './ui/theme.js'
   import { api, when, safeUrl, euvdUrl } from './api.svelte.js'
 
-  let { pk } = $props()
+  let { pk, from = '' } = $props()  // from: component the user came from
   let a = $state(null)
 
   ;(async () => { a = await api(`/advisories/${pk}`) })()
@@ -12,7 +13,9 @@
 
 {#if a}
   <div class="crumbs"><a href="#/advisories">Vulnerabilità</a> › {a.id}</div>
-  <h1>{a.id} <Sev severity={a.severity} cvss={a.cvss} /></h1>
+  <div class="page-head"><h1>{a.id} <Sev severity={a.severity} cvss={a.cvss} /></h1>
+    {#if from}<span class="spacer"></span>
+      <a class="button small" href={`#/component/${from}`}>← Torna a {a.findings.find((f) => f.component_id === +from)?.component ?? 'componente'}</a>{/if}</div>
   <p><strong>{a.title}</strong></p>
 
   <section class="card">
@@ -59,7 +62,7 @@
 
   {#if a.related.length}
     <h2>Stessa vulnerabilità in altre fonti</h2>
-    <ul>{#each a.related as r (r.pk)}<li><a href={`#/advisory/${r.pk}`}>{r.id}</a> <Sev severity={r.severity} cvss={r.cvss} /> <span class="muted">{r.source}</span></li>{/each}</ul>
+    <ul>{#each a.related as r (r.pk)}<li><a href={`#/advisory/${r.pk}${from && `/${from}`}`}>{r.id}</a> <Sev severity={r.severity} cvss={r.cvss} /> <span class="muted">{r.source}</span></li>{/each}</ul>
   {/if}
 
   <h2>Componenti dell'inventario colpiti ({a.findings.length})</h2>
@@ -67,7 +70,7 @@
     <table>
       <thead><tr><th>Oggetto / revisione</th><th>Componente</th><th>Match</th><th>Stato</th><th>Giustificazione</th></tr></thead>
       <tbody>{#each a.findings as f (f.id)}
-        <tr><td><a href={`#/product/${f.product_id}/${f.release_id}`}>{f.release}</a></td><td><a href={`#/component/${f.component_id}`}>{f.component}</a></td><td>{f.matched_by}</td><td>{f.status}</td><td>{f.justification}</td></tr>
+        <tr><td><a href={`#/product/${f.product_id}/${f.release_id}`}>{f.release}</a></td><td><a href={`#/component/${f.component_id}`}>{f.component}</a></td><td>{f.matched_by}</td><td><span class="pill {TRIAGE[f.status][1]}">{TRIAGE[f.status][0]}</span></td><td>{f.justification}</td></tr>
       {/each}</tbody>
     </table>
   {:else}<p class="muted">Nessun componente colpito nelle release scansionate.</p>{/if}

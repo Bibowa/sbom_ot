@@ -24,7 +24,7 @@
   import Icon from './Icon.svelte'
 
   // hash routes: #/dashboard  #/products  #/product/<id>[/<release id>]  #/component/<id>  #/add-component/<release id>
-  // #/cpe-auto/<release id>  #/devices[/review]  #/device/<id>[/edit]  #/advisories  #/advisory/<pk>  #/sources  #/source/<id>  #/documents  #/users  #/permissions  #/backup  #/tools  #/flow  #/glossary
+  // #/cpe-auto/<release id>  #/devices[/review]  #/device/<id>[/edit]  #/advisories  #/advisory/<pk>[/<component id to go back to>]  #/sources  #/source/<id>  #/documents  #/users  #/permissions  #/backup  #/tools  #/flow[/azioni]  #/glossary
   let hash = $state(location.hash)
   window.addEventListener('hashchange', () => { hash = location.hash; ui.error = '' })
   let route = $derived((hash.slice(2) || 'dashboard').split('/'))
@@ -96,7 +96,7 @@
   <Login />
 {:else if ui.user}
 <div class="shell">
-  <nav class="sidebar" aria-label="Sezioni">
+  <nav class="sidebar" aria-label="Sezioni" ondragstart={(e) => e.preventDefault()}>
     <a class="brand" href="#/dashboard"><span class="mark"><Icon name="vulns" /></span>sbom_ot</a>
     {#each NAV.filter((g) => g.items.some(can)) as g}
       {#if g.title}<div class="group">{g.title}</div>{/if}
@@ -209,7 +209,7 @@
       {:else if route[0] === 'advisories'}
         <Advisories />
       {:else if route[0] === 'advisory'}
-        {#key route[1]}<Advisory pk={route[1]} />{/key}
+        {#key route[1]}<Advisory pk={route[1]} from={route[2] ?? ''} />{/key}
       {:else if route[0] === 'sources'}
         <Sources />
       {:else if route[0] === 'source'}
@@ -217,7 +217,7 @@
       {:else if route[0] === 'documents'}
         <Documents />
       {:else if route[0] === 'flow'}
-        <Flow />
+        <Flow section={route[1]} />
       {:else if route[0] === 'glossary'}
         <Glossary />
       {:else}

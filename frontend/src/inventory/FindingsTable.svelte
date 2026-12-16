@@ -1,11 +1,13 @@
 <script>
   import Sev from '../ui/Sev.svelte'
   import Epss from '../ui/Epss.svelte'
+  import { TRIAGE } from '../ui/theme.js'
   // findings with triage (status + justification), most urgent first
   import { api, json, OPEN } from '../api.svelte.js'
 
-  let { findings, showComponent = false } = $props()
-  const STATUSES = ['in_triage', 'affected', 'not_affected', 'fixed', 'false_positive']
+  // from: component id whose page shows the table, the advisory page links back to it
+  let { findings, showComponent = false, from = '' } = $props()
+  const needsReason = (f) => ['not_affected', 'false_positive'].includes(f.status)  // the server refuses them without
 
   async function save(f) {
     try { Object.assign(f, await api(`/findings/${f.id}`, json('PUT', { status: f.status, justification: f.justification }))) }
@@ -26,11 +28,12 @@
 </script>
 
 <div class="stats">
-  <div class="stat"><b>{counts.open}</b><span>aperte (in triage / affected)</span></div>
+  <div class="stat"><b>{counts.open}</b><span>aperte (da valutare o vulnerabili)</span></div>
   <div class="stat"><b class:err={counts.kev}>{counts.kev}</b><span>aperte sfruttate (CISA KEV / EU KEV)</span></div>
   <div class="stat"><b class:err={counts.crit}>{counts.crit}</b><span>aperte con CVSS ≥ 9</span></div>
 </div>
-<p class="muted">Ordinate per priorità: aperte, poi sfruttate attivamente (KEV), probabilità di sfruttamento (EPSS) e CVSS.</p>
+<p class="muted">Ordinate per priorità: aperte, poi sfruttate attivamente (KEV), probabilità di sfruttamento (EPSS) e CVSS.
+  <a href="#/flow/azioni">Cosa significano gli stati?</a></p>
 <div class="table-wrap">
 <table>
   <thead><tr>{#if showComponent}<th>Componente</th>{/if}<th>Advisory</th><th>Severità</th><th class="num">EPSS</th>
@@ -39,7 +42,7 @@
   {#each sorted as f (f.id)}
     <tr style={open(f) ? '' : 'opacity:.65'}>
       {#if showComponent}<td class="nowrap"><a href={`#/component/${f.component_id}`}>{f.component}</a></td>{/if}
-      <td class="nowrap"><a href={`#/advisory/${f.advisory.pk}`}>{f.advisory.id}</a>
+      <td class="nowrap"><a href={`#/advisory/${f.advisory.pk}${from && `/${from}`}`}>{f.advisory.id}</a>
         {#if f.advisory.kev}<span class="badge kev" title={`CISA KEV · scadenza ${f.advisory.kev_due}`}>KEV</span>{/if}
         {#if f.advisory.eukev}<span class="badge eukev" title={`EU KEV di ENISA · dal ${f.advisory.eukev_added}`}>EU KEV</span>{/if}
         {#if f.advisory.cves.length && f.advisory.cves[0] !== f.advisory.id}<div class="muted">{f.advisory.cves.slice(0, 3).join(', ')}{f.advisory.cves.length > 3 ? '…' : ''}</div>{/if}</td>
@@ -47,9 +50,9 @@
       <td class="num"><Epss value={f.advisory.epss} /></td>
       <td class="muted">{f.advisory.source} · {f.matched_by}</td>
       <td><div class="clip" title={f.advisory.title}>{f.advisory.title}</div></td>
-      <td><select bind:value={f.status} onchange={() => save(f)} aria-label="Stato">
-        {#each STATUSES as s}<option>{s}</option>{/each}</select></td>
-      <td><input bind:value={f.justification} onchange={() => save(f)} aria-label="Giustificazione" /></td>
+      <td><select class="pill {TRIAGE[f.status][1]}" bind:value={f.status} onchange={() => save(f)} aria-label="Stato">
+        {#each Object.entries(TRIAGE) as [s, [label]]}<option value={s}>{label}</option>{/each}</select></td>
+      <td><input bind:value={f.justification} onchange={() => save(f)} aria-label="Giustificazione" placeholder={needsReason(f) ? 'obbligatoria' : ''} required={needsReason(f)} /></td>
     </tr>
   {:else}
     <tr><td colspan={showComponent ? 8 : 7} class="muted">Nessuna vulnerabilità collegata.</td></tr>

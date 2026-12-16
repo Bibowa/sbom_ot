@@ -295,7 +295,7 @@ def component_detail(cid: int):
         c = get_or_404(s, Component, cid)
         dev = s.get(Device, c.device_id) if c.device_id else None
         return row(c) | {"release": row(c.release), "product": row(c.release.product),
-                         "device": {"id": dev.id, "name": dev.name, "uid": dev.uid} if dev else None,
+                         "device": {k: getattr(dev, k) for k in ("id", "name", "uid", "photo_type", "photo_at")} if dev else None,
                          "findings": findings_out(s, c.findings)}
 
 
