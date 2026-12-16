@@ -407,6 +407,7 @@ with TestClient(app) as cli:
     det = cli.get(f"/api/devices/{did}").json()
     assert det["cpe"].startswith("cpe:2.3:h:wago") and "photo" not in det
     assert {u["product_id"] for u in det["used_in"]} == {pid} and len(det["used_in"]) == 2
+    assert cli.get(f"/api/components/{pfcs()[0]['id']}").json()["device"]["photo_type"] == "image/png"  # shown on its page
     # a link, not a lookup: it stays when the device's order number changes
     cli.put(f"/api/devices/{did}", json={"name": "PFC200", "vendor": "WAGO", "model": "", "uid": "750-8212"})
     assert len(cli.get(f"/api/devices/{did}").json()["used_in"]) == 2

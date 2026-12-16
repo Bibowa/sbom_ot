@@ -1,5 +1,10 @@
 <script>
   import Explainer from './Explainer.svelte'
+  import { TRIAGE } from './ui/theme.js'
+  import { OPEN } from './api.svelte.js'
+  let { section = '' } = $props()
+  // #/flow/azioni (link from the findings table) opens on the operator's section
+  const jump = (el) => { if (section === 'azioni') el.scrollIntoView() }
   // Help page: how device and firmware vulnerabilities flow through the app, from the SBOM to the VEX export.
   // Static text that mirrors the backend (services/scan.py, cpe_auto.py, devices.py, sync/runner.py): keep it in step.
   const STAGES = [
@@ -19,7 +24,7 @@
       'KEV, EU KEV, EPSS: priorità'] },
     { n: 4, title: 'Abbinamento', items: [
       'Ogni componente confrontato con le advisory delle fonti attive',
-      'Ogni corrispondenza nuova diventa un finding «in triage»'] },
+      'Ogni corrispondenza nuova diventa un finding «Da valutare»'] },
     { n: 5, title: 'Triage', items: [
       'Decisione per ogni finding, con motivazione',
       'Dashboard, rischio, severità per oggetto'] },
@@ -43,12 +48,23 @@
     ['OSV', ['PURL → stesso pacchetto?', 'Versione nell\'elenco o nell\'intervallo?'], true],
   ]
 
-  const TRIAGE = [
-    ['in_triage', 'In triage', 'queue', 'Da valutare: stato iniziale di ogni finding.'],
-    ['affected', 'Vulnerabile', 'err', 'Confermato: serve un rimedio (aggiornamento, mitigazione).'],
-    ['not_affected', 'Non vulnerabile', 'ok', 'Il prodotto non è colpito: motivazione obbligatoria.'],
-    ['false_positive', 'Falso positivo', 'ok', 'Abbinamento sbagliato: motivazione obbligatoria.'],
-    ['fixed', 'Risolto', 'ok', 'Corretto, ad esempio dopo l\'aggiornamento del firmware.'],
+  // per status: meaning, when to choose it, what the operator does next
+  const ACTIONS = [
+    ['in_triage', 'Nessuno ha ancora deciso. È lo stato iniziale, assegnato dall\'app.',
+      'Non si sceglie: si lascia finché mancano le informazioni per decidere.',
+      'Apri la vulnerabilità e confronta prodotto e versione installata con quelli indicati come colpiti.'],
+    ['affected', 'Confermato: il componente installato è colpito.',
+      'Prodotto e versione corrispondono e la funzione vulnerabile è presente o in uso.',
+      'Pianifica il rimedio: aggiornamento del firmware o mitigazione (segmentazione di rete, servizio disattivato). Annotalo nella giustificazione.'],
+    ['not_affected', 'Il prodotto è quello giusto, ma la vulnerabilità non lo colpisce.',
+      'La versione installata è già corretta, oppure la funzione vulnerabile è assente, disattivata o non raggiungibile.',
+      'Scrivi il motivo, ad esempio: «web server disattivato nel progetto». Obbligatorio.'],
+    ['fixed', 'Il componente era colpito e il rimedio è stato applicato.',
+      'Dopo avere installato l\'aggiornamento e averlo verificato sull\'impianto.',
+      'Aggiorna la versione del componente e annota data e intervento nella giustificazione.'],
+    ['false_positive', 'L\'abbinamento è sbagliato: la vulnerabilità riguarda un altro prodotto.',
+      'Nome, codice d\'ordine o CPE hanno agganciato un prodotto diverso.',
+      'Scrivi perché non è lo stesso prodotto (obbligatorio) e correggi la CPE o il codice del componente, così l\'errore non si ripete.'],
   ]
 </script>
 
@@ -154,7 +170,7 @@
   <div class="box">Coppia componente + advisory già presente?</div>
   <div class="split">
     <div><div class="down" aria-hidden="true">↓ sì</div><div class="box muted">Ignorata (resta la decisione presa)</div></div>
-    <div><div class="down" aria-hidden="true">↓ no</div><div class="box">Nuovo finding <span class="pill queue">In triage</span></div></div>
+    <div><div class="down" aria-hidden="true">↓ no</div><div class="box">Nuovo finding <span class="pill queue">Da valutare</span></div></div>
   </div>
 </div>
 <p class="muted">Versione sconosciuta = corrisponde (decide il triage). Ordine delle versioni: numeri come numeri, lettere prima della fine
@@ -175,20 +191,32 @@
 <p class="muted">Le advisory dei produttori non riportano ancora gli intervalli di versione in forma confrontabile: ogni loro corrispondenza
   va valutata nel triage confrontando il firmware installato con quello indicato come corretto.</p>
 
-<h2>Triage dei finding</h2>
-<div class="triage">
-  <div class="state start"><span class="pill queue">In triage</span><div class="muted">{TRIAGE[0][3]}</div></div>
-  <div class="arrow" aria-hidden="true">→</div>
-  <div class="outcomes">
-    {#each TRIAGE.slice(1) as [, label, cls, desc]}
-      <div class="state"><span class="pill {cls}">{label}</span><div class="muted">{desc}</div></div>
-    {/each}
-  </div>
+<h2 {@attach jump}>Le azioni dell'operatore</h2>
+<p>L'app trova le corrispondenze, ma <b>la decisione spetta all'operatore</b>. Per ogni vulnerabilità collegata a un componente:</p>
+<ol class="steps">
+  <li><b>Apri</b> l'oggetto o il componente: la tabella delle vulnerabilità è già ordinata per priorità.</li>
+  <li><b>Leggi</b> i dettagli cliccando sulla vulnerabilità: prodotti colpiti, versioni, rimedio del produttore.</li>
+  <li><b>Confronta</b> con ciò che è davvero installato: modello, versione del firmware, funzioni in uso.</li>
+  <li><b>Scegli lo stato</b> e scrivi la giustificazione nella stessa riga. Il salvataggio è immediato; se la giustificazione
+    è obbligatoria, lo stato viene salvato solo dopo averla scritta.</li>
+</ol>
+<div class="table-wrap">
+<table class="actions">
+  <thead><tr><th>Stato</th><th>Significato</th><th>Quando sceglierlo</th><th>Cosa fare</th><th>Conta nel rischio</th></tr></thead>
+  <tbody>
+  {#each ACTIONS as [key, what, when, action]}
+    <tr><td><span class="pill {TRIAGE[key][1]}">{TRIAGE[key][0]}</span></td><td>{what}</td><td>{when}</td><td>{action}</td>
+      <td>{OPEN.includes(key) ? 'Sì, aperta' : 'No, chiusa'}</td></tr>
+  {/each}
+  </tbody>
+</table>
 </div>
 <ul class="plain-list">
-  <li><b>Aperti</b> (contano nel rischio e nella dashboard): in triage e vulnerabile.</li>
-  <li><b>Aggiornamento del firmware</b>: si cambia la versione del componente (o si importa una nuova revisione). L'abbinamento viene rieseguito:
-    i finding non ancora valutati che non corrispondono più vengono tolti, quelli già decisi restano con la loro decisione.</li>
+  <li><b>Colori</b>: sabbia = da fare, rosa = problema confermato, verde = chiusa, grigio = abbinamento sbagliato.</li>
+  <li><b>Si può cambiare idea</b>: lo stato è sempre modificabile. Tornando a «Da valutare» o «Vulnerabile» la vulnerabilità si riapre.</li>
+  <li><b>Dopo un aggiornamento del firmware</b>: cambiando la versione del componente l'abbinamento viene rieseguito. Le vulnerabilità
+    «Da valutare» che non corrispondono più vengono tolte; quelle «Vulnerabile» restano, e va impostato «Risolta» a mano.</li>
+  <li><b>Nuova revisione della SBOM</b>: i suoi componenti partono da «Da valutare»; le decisioni restano nella revisione in cui sono state prese.</li>
   <li><b>Priorità</b>: severità e CVSS dicono quanto è grave; <span class="badge kev">KEV</span> <span class="badge eukev">EU KEV</span> ed EPSS
     dicono se è sfruttata o probabile che lo sia.</li>
   <li><b>Esportazione</b>: la SBOM CycloneDX 1.6 esportata contiene le decisioni come analisi VEX, da consegnare al cliente.</li>
@@ -203,7 +231,7 @@
     background: var(--panel-2); border: 1px solid var(--line-2); font-weight: 700; font-size: .8rem; }
   .stage ul { margin: 0; padding-left: 1rem; color: var(--ink-2); font-size: .85rem; }
   .stage li + li { margin-top: .2rem; }
-  .flow > .arrow, .triage > .arrow { align-self: center; color: var(--muted); font-size: 1.2rem; }
+  .flow > .arrow { align-self: center; color: var(--muted); font-size: 1.2rem; }
   @media (max-width: 860px) { .flow > .arrow { display: none; } }
   .loop { display: flex; gap: var(--s3); align-items: flex-start; background: var(--panel); border: 1px dashed var(--line-2);
     border-radius: var(--radius); padding: var(--s3) var(--s4); color: var(--ink-2); }
@@ -229,9 +257,5 @@
   .q { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: var(--radius-sm); padding: .35rem .6rem; font-size: .85rem; width: 100%; }
   .split { display: flex; gap: var(--s4); justify-content: center; }
 
-  .triage { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; margin: .5rem 0; }
-  .outcomes { flex: 1 1 24rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--s2); }
-  .state { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--s3); }
-  .state.start { flex: 0 1 15rem; }
-  .state .muted { margin-top: .35rem; font-size: .85rem; }
+  .actions td { vertical-align: top; min-width: 8rem; }
 </style>
