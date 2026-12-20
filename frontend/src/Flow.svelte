@@ -1,5 +1,6 @@
 <script>
   import Explainer from './Explainer.svelte'
+  import Tag from './ui/Tag.svelte'
   import { TRIAGE } from './ui/theme.js'
   import { OPEN } from './api.svelte.js'
   let { section = '' } = $props()
@@ -98,12 +99,12 @@
   <section class="card">
     <h3>Come sono rappresentati nella SBOM</h3>
     <div class="tree">
-      <div class="node dev"><span class="tag" style:--h="205">device</span> <b>CPU 1516-3 PN/DP</b>
+      <div class="node dev"><Tag value="device" /> <b>CPU 1516-3 PN/DP</b>
         <div class="muted">codice d'ordine 6ES7 516-3AN02-0AB0 · CPE dell'hardware o del firmware</div></div>
       <div class="children">
-        <div class="node"><span class="tag" style:--h="172">firmware</span> <b>CPU 1516-3 PN/DP firmware</b>
+        <div class="node"><Tag value="firmware" /> <b>CPU 1516-3 PN/DP firmware</b>
           <div class="muted">versione V2.9.4: è la versione che decide se è vulnerabile</div></div>
-        <div class="node"><span class="tag" style:--h="238">device</span> <b>Moduli negli slot</b>
+        <div class="node"><Tag value="device" /> <b>Moduli negli slot</b>
           <div class="muted">ognuno col proprio codice d'ordine</div></div>
       </div>
     </div>

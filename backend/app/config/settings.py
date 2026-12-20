@@ -8,6 +8,9 @@ APP_VERSION = os.getenv("APP_VERSION", "dev")  # release tag, set in the image b
 GITHUB_REPO = os.getenv("GITHUB_REPO", "Bibowa/sbom_ot")  # where new releases are looked for; empty: no check
 UPDATES_DIR = os.getenv("UPDATES_DIR", "/updates")  # volume shared with the updater service (scripts/updater.sh)
 STATIC_DIR = os.getenv("STATIC_DIR", "static")  # built Svelte UI, copied there by the Dockerfile
+# optional local model for the remediation guide (services/remedy.py): an Ollama server; empty = off
+OLLAMA_URL = os.getenv("OLLAMA_URL", "")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
 
 HTTP_TIMEOUT = 120  # seconds, every download
 HTTP_USER_AGENT = "sbom_ot"

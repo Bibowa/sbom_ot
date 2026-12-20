@@ -48,10 +48,15 @@ CSAF = {"document": {"title": "WAGO: PFC vuln", "tracking": {"id": "VDE-2026-001
             {"product": {"product_id": "D1", "name": "PFC200 750-821x",
                          "product_identification_helper": {"model_numbers": ["0750-821?"]}}},
             {"product": {"product_id": "F1", "name": "PFC firmware",
-                         "product_identification_helper": {"cpe": "cpe:2.3:o:wago:pfc_firmware:*:*:*:*:*:*:*:*"}}}]}],
-            "relationships": [{"product_reference": "F1", "relates_to_product_reference": "D1"}]},
+                         "product_identification_helper": {"cpe": "cpe:2.3:o:wago:pfc_firmware:*:*:*:*:*:*:*:*"}}},
+            {"product": {"product_id": "D2", "name": "CC100", "product_identification_helper": {"model_numbers": ["0751-9301"]}}}]}],
+            "relationships": [{"product_reference": "F1", "relates_to_product_reference": "D1",
+                               "full_product_name": {"product_id": "R1", "name": "PFC firmware on PFC200"}}],
+            "product_groups": [{"group_id": "G1", "product_ids": ["R1", "D2"]}]},
         "vulnerabilities": [{"cve": "CVE-2026-1", "cwe": {"id": "CWE-78"},
-                             "remediations": [{"details": "Update to FW 05"}],
+                             "remediations": [{"category": "vendor_fix", "details": "Update to FW 05", "product_ids": ["R1"]},
+                                              {"category": "vendor_fix", "details": "Update CC100 to FW 06", "product_ids": ["D2"]},
+                                              {"category": "mitigation", "details": "Block port 80", "group_ids": ["G1"]}],
                              "scores": [{"cvss_v3": {"baseScore": 9.8, "vectorString": "CVSS:3.1/AV:N"}}]}]}
 NVD_CVE = {"id": "CVE-2022-0778", "vulnStatus": "Analyzed", "published": "2022-03-15", "lastModified": "2024-01-01",
            "descriptions": [{"lang": "en", "value": "Infinite loop in BN_mod_sqrt()"}],
@@ -72,6 +77,7 @@ assert check_password("pw", hash_password("pw")) and not check_password("pw2", h
 import runpy  # noqa: E402
 runpy.run_module("app.services.devices", run_name="__main__")  # device matching rules
 runpy.run_module("app.services.proneta", run_name="__main__")  # PRONETA scans merge
+runpy.run_module("app.services.remedy", run_name="__main__")  # remediation product rules
 fmt, comps = sbom.parse(CDX)
 assert fmt == "CycloneDX 1.5" and [c["name"] for c in comps] == ["PFC200", "PFC firmware", "openssl", "Jinja2"]
 assert comps[0]["model"] == "750-8212" and comps[0]["vendor"] == "WAGO GmbH"
@@ -96,7 +102,7 @@ osv = osv_feed.parse(OSV)
 assert osv["pkgs"] == [{"key": "pypi|jinja2", "versions": [], "ranges": [["0", "2.10.1", ""]]}] and osv["cves"] == ["CVE-2019-10906"]
 assert versions.pkg_version_matches("2.4.1", [], [["0", "2.10.1", ""]]) and not versions.pkg_version_matches("2.11", [], [["0", "2.10.1", ""]])
 csaf = csaf_feed.parse(CSAF)
-assert csaf["cvss"] == 9.8 and csaf["remediation"] == "Update to FW 05" and csaf["description"] == "Remote code execution"
+assert csaf["cvss"] == 9.8 and csaf["remediation"] == "Update to FW 05\n\nUpdate CC100 to FW 06\n\nBlock port 80" and csaf["description"] == "Remote code execution"
 assert {"m": "0750821?", "c": "cpe:2.3:o:wago:pfc_firmware", "n": "pfc200750821x"} in csaf["products"]
 
 # HMS Networks: page table + PDF text (a minimal hand-made PDF, one text line per row)
@@ -294,6 +300,8 @@ with TestClient(app) as cli:
     rid = cli.post(f"/api/products/{pid}/releases", data={"version": "1.0"}, files={"file": ("b.json", json.dumps(CDX))}).json()["id"]
     assert cli.post(f"/api/products/{pid}/releases", data={"version": "x"}, files={"file": ("b.json", "{}")}).status_code == 400
     pfc = next(c for c in cli.get(f"/api/releases/{rid}").json()["components"] if c["name"] == "PFC200")
+    pfw = next(c for c in cli.get(f"/api/releases/{rid}").json()["components"] if c["name"] == "PFC firmware")
+    assert pfw["parent_id"] == pfc["id"] and pfc["parent_id"] is None  # SBOM nesting kept: firmware under its device
     nvd_feed.cpe_candidates = lambda *a, **kw: []
     sug = cli.get(f"/api/components/{pfc['id']}/cpe-suggestions").json()
     assert sug[0]["cpe"] == "cpe:2.3:o:wago:pfc_firmware" and sug[0]["source"] == "csaf"
@@ -436,8 +444,11 @@ with TestClient(app) as cli:
     again = cli.post(f"/api/components/{a3}/device").json()
     assert not again["created"] and again["id"] == nd["id"]
     oss = next(c for c in cli.get(f"/api/releases/{rid}").json()["components"] if c["name"] == "openssl")
-    assert cli.post(f"/api/components/{oss['id']}/device").json()["cpe"] == "cpe:2.3:a:openssl:openssl"  # version dropped
-    for cid in (a1, a2, a3, a4):
+    assert cli.post(f"/api/components/{oss['id']}/device").status_code == 400  # only device components make devices
+    sw = cli.post(f"/api/releases/{rid}/components", json={"type": "device", "name": "Switch X", "vendor": "Acme",
+                                                            "cpe": "cpe:2.3:h:acme:switch_x:1.0:*:*:*:*:*:*:*"}).json()["id"]
+    assert cli.post(f"/api/components/{sw}/device").json()["cpe"] == "cpe:2.3:h:acme:switch_x"  # version dropped
+    for cid in (a1, a2, a3, a4, sw):
         cli.delete(f"/api/components/{cid}")
     for d in cli.get("/api/devices").json():
         cli.delete(f"/api/devices/{d['id']}")
@@ -513,7 +524,44 @@ with TestClient(app) as cli:
     assert summ["categories"] == {"Database nazionale": 1, "CERT@VDE": 1, "Open source": 1}, summ
     pk = lst["items"][0]["pk"]
     det = cli.get(f"/api/advisories/{pk}").json()
-    assert det["remediation"] == "Update to FW 05" and len(det["findings"]) == 4 and det["related"] == []
+    assert det["remediation"].startswith("Update to FW 05") and len(det["findings"]) == 4 and det["related"] == []
+    # opened from a component: its own remedies apart from the other products' (CC100)
+    pfc_f = fs[("PFC200", "VDE-2026-001")]
+    fc = cli.get(f"/api/advisories/{pk}", params={"component": pfc_f["component_id"]}).json()["for_component"]
+    assert [r["text"] for r in fc["remedies"]] == ["Update to FW 05", "Block port 80"], fc
+    assert [r["text"] for r in fc["others"]] == ["Update CC100 to FW 06"]
+    # remediation plan: only findings in status affected
+    plan = lambda cid: cli.get(f"/api/components/{cid}/remediation").json()  # noqa: E731
+    assert plan(pfc_f["component_id"])["steps"][-1]["kind"] == "pending" and plan(pfc_f["component_id"])["affected"] == 0
+    cli.put(f"/api/findings/{pfc_f['id']}", json={"status": "affected"})
+    p1 = plan(pfc_f["component_id"])
+    assert [x["kind"] for x in p1["steps"]] == ["update", "mitigate"] and p1["target"]["version"] == "05", p1
+    assert p1["steps"][1]["text"] == "Block port 80"  # "Update to FW 05" is the update step, CC100's fix left out
+    with Session() as db:  # advisory without per-product remedies (not downloaded again, HMS): its text is no step
+        va = db.get(Advisory, pk)
+        saved, va.remediations = va.remediations, []
+        db.commit()
+        assert [x["kind"] for x in plan(pfc_f["component_id"])["steps"]] == ["manual"]
+        va.remediations = saved
+        db.commit()
+    ossl = fs[("openssl 3.0.1", "CVE-2022-0778")]
+    cli.put(f"/api/findings/{ossl['id']}", json={"status": "affected"})
+    p2 = plan(ossl["component_id"])
+    assert p2["target"] == {"version": "3.0.2", "inclusive": True} and p2["steps"][0]["kind"] == "update", p2
+    assert cli.post(f"/api/components/{ossl['component_id']}/remediation/ai").status_code == 503  # no model configured
+    cli.put(f"/api/findings/{pfc_f['id']}", json={"status": "in_triage"})
+    # firmware updated by hand to the fixed version: the open finding is offered as patched, then resolved
+    pc = pfc_f["component_id"]
+    assert cli.get(f"/api/components/{pc}/patched").json() == []
+    cli.put(f"/api/components/{pc}", json={"version": "05"})
+    assert [x["advisory"] for x in cli.get(f"/api/components/{pc}/patched").json()] == ["VDE-2026-001"]
+    assert cli.post(f"/api/components/{pc}/patched/resolve").json() == {"resolved": 1}
+    fr = next(f for f in cli.get(f"/api/components/{pc}").json()["findings"] if f["id"] == pfc_f["id"])
+    assert fr["status"] == "fixed" and "05" in fr["justification"] and fr["resolved_at"], fr
+    assert cli.get(f"/api/components/{pc}/patched").json() == []
+    cli.put(f"/api/components/{pc}", json={"version": ""})
+    cli.put(f"/api/findings/{pfc_f['id']}", json={"status": "in_triage"})
+    cli.put(f"/api/findings/{ossl['id']}", json={"status": "not_affected", "justification": "code not reachable"})
     nvd_pk = cli.get("/api/advisories", params={"q": "CVE-2022-0778"}).json()["items"][0]["pk"]
     assert cli.get(f"/api/advisories/{nvd_pk}").json()["cpe_matches"][0]["ee"] == "3.0.2"
 

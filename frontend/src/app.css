@@ -1,7 +1,8 @@
 /*
   Dark theme, pastel tints. Colour grammar, so a glance tells what a mark means:
   - severity      -> WARM pastels, FILLED badge (rose > coral > amber > sand), dark text
-  - category/type -> COOL pastels (teal..indigo), TINTED tag with a dot (.tag + --h from catHue)
+  - category/type -> pastels away from warm and violet, TINTED tag with a dot (.tag + --h from catHue);
+                     component types get fixed hues spread around the wheel so they tell apart
   - exploitation  -> VIOLET (KEV, EU KEV, EPSS), outlined
   - status        -> soft tint pill (mint ok, rose error, orange running, sand queued)
   - accent orange -> interactive details only (links, active nav, tabs, focus), never a badge fill
@@ -333,6 +334,8 @@ th[aria-sort] .sort { color: var(--accent); }
   border: 1px solid hsl(var(--h) 60% 65% / .3);
 }
 .tag::before { content: ""; width: .45rem; height: .45rem; border-radius: 50%; background: currentColor; flex: none; }
+.tag.has-icon::before { content: none; }
+.tag .icon { width: .85rem; height: .85rem; }
 
 /* status pills: ok | errore | in corso | in coda | interrotto | mai */
 .pill { display: inline-flex; align-items: center; gap: .35rem; padding: .05rem .55rem 0; line-height: 1.35; border-radius: var(--radius-sm); font-size: .78rem; font-weight: 600; background: var(--panel-2); border: 1px solid var(--line-2); color: var(--ink-2); white-space: nowrap; }

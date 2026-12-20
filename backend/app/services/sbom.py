@@ -10,19 +10,22 @@ TAG_PROPS = (":tag", ":devicename", ":ipaddress")  # where the device sits in th
 def parse(doc):
     """Return (format, [component dict]) from a parsed JSON SBOM."""
     if doc.get("bomFormat") == "CycloneDX":
-        return f"CycloneDX {doc.get('specVersion', '')}", list(_cdx(doc.get("components", [])))
+        return f"CycloneDX {doc.get('specVersion', '')}", _cdx(doc.get("components", []))
     if str(doc.get("spdxVersion", "")).startswith("SPDX-2"):
         return doc["spdxVersion"], [_spdx(p) for p in doc.get("packages", [])]
     raise ValueError("Formato non riconosciuto: servono CycloneDX JSON o SPDX 2.x JSON")
 
 
-def _cdx(components):
+def _cdx(components, out=None, parent=None):
+    """Flat list of the components; "parent": index in that list of the component it is nested in."""
+    out = [] if out is None else out
     for c in components:
         props = {p.get("name", "").lower(): p.get("value", "") for p in c.get("properties", [])}
         lic = []
         for x in c.get("licenses", []):
             lic.append(x.get("expression") or x.get("license", {}).get("id") or x.get("license", {}).get("name", ""))
-        yield {
+        out.append({
+            "parent": parent,
             "type": c.get("type", "library"),
             "vendor": (c.get("supplier") or c.get("manufacturer") or {}).get("name") or c.get("publisher") or c.get("group", ""),
             "name": c.get("name", ""),
@@ -34,8 +37,9 @@ def _cdx(components):
             "licenses": ", ".join(filter(None, lic)),
             "ref": str(c.get("bom-ref", ""))[:200],
             "tag": " ".join(filter(None, (next((v for k, v in props.items() if k.endswith(sfx)), "") for sfx in TAG_PROPS)))[:200],
-        }
-        yield from _cdx(c.get("components", []))  # nested: device -> firmware, modules
+        })
+        _cdx(c.get("components", []), out, len(out) - 1)  # nested: device -> firmware, modules
+    return out
 
 
 def _spdx(p):

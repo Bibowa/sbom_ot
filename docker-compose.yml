@@ -25,6 +25,9 @@ services:
       DATABASE_URL: postgresql+psycopg://sbom_ot:${POSTGRES_PASSWORD}@db/sbom_ot
       NVD_API_KEY: ${NVD_API_KEY:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}   # first start only: password of the 'admin' user (random, in the log, if empty)
+      # optional local model for the remediation guide: COMPOSE_PROFILES=ai and OLLAMA_URL=http://ollama:11434 in .env
+      OLLAMA_URL: ${OLLAMA_URL:-}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
     ports:
       - "127.0.0.1:8000:8000"   # localhost only: plain http, no TLS; put an https proxy in front before exposing it
     volumes:
@@ -43,6 +46,17 @@ services:
       - ./:/project
       - updates:/updates
 
+  # local AI (profile "ai", off by default): writes the remediation guide of a component from its advisories.
+  # First time: docker compose exec ollama ollama pull qwen2.5:3b   (~2 GB; CPU is enough, a reply takes ~30-60 s)
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ai"]
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama   # downloaded models
+    # no published port: only the app reaches it, on the compose network
+
 volumes:
+  ollama:
   pgdata:
   updates:

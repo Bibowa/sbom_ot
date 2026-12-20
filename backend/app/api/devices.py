@@ -105,6 +105,8 @@ def device_from_component(cid: int):
         c = get_or_404(s, Component, cid)
         if c.device_id:
             return out(s.get(Device, c.device_id)) | {"created": False}
+        if c.type != "device":
+            raise HTTPException(400, "Solo un componente di tipo dispositivo può creare un dispositivo")
         d = engine.create_from(s, c)
         s.commit()
         return out(d) | {"created": True}

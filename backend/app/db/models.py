@@ -55,6 +55,8 @@ class Component(Base):
     # same revision skips the components already there; tag = where it sits in the plant (station name, IP)
     ref: Mapped[str] = mapped_column(String(200), default="")
     tag: Mapped[str] = mapped_column(String(200), default="")
+    # the component it is nested in (CycloneDX components inside components: device -> firmware, modules)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("component.id", ondelete="SET NULL"), default=None, index=True)
     # catalog device of a `device` component, set by the matching engine (services/devices.py) or by hand
     device_id: Mapped[int | None] = mapped_column(ForeignKey("device.id", ondelete="SET NULL"), default=None, index=True)
     device_status: Mapped[str] = mapped_column(String(10), default="")  # "" | auto | manual | review | new | ignored
@@ -172,6 +174,10 @@ class Advisory(Base):
     url: Mapped[str] = mapped_column(String(500), default="")
     references: Mapped[list] = mapped_column(JSON, default=list)
     remediation: Mapped[str] = mapped_column(Text, default="")
+    # CSAF: [{"cat": vendor_fix|mitigation|workaround|none_available|no_fix_planned, "text", "url", "cves",
+    #         "all": for the whole advisory,
+    #         "p": products it applies to, as in `products`}], see services/remedy.py
+    remediations: Mapped[list] = mapped_column(JSON, default=list)
     # vendor advisories (CSAF, HMS): affected products as {"m": model key/pattern, "c": cpe base, "n": name key}
     products: Mapped[list] = mapped_column(JSON, default=list)
     source: Mapped[Source] = relationship()

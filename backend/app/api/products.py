@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from ..db import OPEN_STATUSES, STATUSES, Advisory, Component, Device, Finding, Product, ProductDocument, Release, Session, now
 from ..matching import cpe
 from ..services import advisories, sbom
-from ..services import cpe_auto
+from ..services import cpe_auto, remedy
 from ..services import devices as device_engine
 from ..services import scan as scanning
 from ..services.util import row
@@ -131,14 +131,19 @@ async def import_release(pid: int, version: str = Form(...), file: UploadFile = 
         if not r:
             r = Release(product_id=pid, version=version, sbom_format=fmt)
             s.add(r)
-        have = {identity(c) for c in r.components}
-        new = []
+        have = {identity(c): c for c in r.components}
+        new, objs = [], []  # objs[i]: the component of comps[i], new or already in the revision
         for c in comps:
+            parent = c.pop("parent", None)
             if identity(c) not in have:
-                have.add(identity(c))
-                new.append(Component(**c))
+                have[identity(c)] = Component(**c)
+                new.append(have[identity(c)])
+            objs.append((have[identity(c)], parent))
         r.components.extend(new)
         s.flush()
+        for o, parent in objs:  # nesting of the SBOM: device -> firmware, modules
+            if parent is not None and o in new:
+                o.parent_id = objs[parent][0].id
         devices = device_engine.reconcile(s, new)  # link its devices to the catalog
         s.commit()
         return row(r) | {"components": len(r.components), "added": len(new), "skipped": len(comps) - len(new),
@@ -297,6 +302,47 @@ def component_detail(cid: int):
         return row(c) | {"release": row(c.release), "product": row(c.release.product),
                          "device": {k: getattr(dev, k) for k in ("id", "name", "uid", "photo_type", "photo_at")} if dev else None,
                          "findings": findings_out(s, c.findings)}
+
+
+@router.get("/components/{cid}/remediation")
+def remediation(cid: int):
+    """Remediation plan from the findings in status affected (services/remedy.py)."""
+    with Session() as s:
+        return remedy.plan(s, get_or_404(s, Component, cid))
+
+
+@router.get("/components/{cid}/patched")
+def patched(cid: int):
+    """Open findings the installed version already fixes (after an SBOM update or a firmware change)."""
+    with Session() as s:
+        c = get_or_404(s, Component, cid)
+        return [{"finding_id": f.id, "advisory": f.advisory.id, "fix": v} for f, (v, _) in remedy.patched(s, c)]
+
+
+@router.post("/components/{cid}/patched/resolve")
+def resolve_patched(cid: int):
+    """Mark them Risolta (fixed), with the version that fixes them as justification."""
+    with Session() as s:
+        c = get_or_404(s, Component, cid)
+        done = remedy.patched(s, c)
+        for f, (v, inclusive) in done:
+            f.status, f.resolved_at = "fixed", now()
+            f.justification = (f"Corretta dalla versione installata {c.version}: l'advisory indica "
+                               f"{'la versione ' + v + ' o successiva' if inclusive else 'una versione successiva a ' + v}.")
+        s.commit()
+        return {"resolved": len(done)}
+
+
+@router.post("/components/{cid}/remediation/ai")
+def remediation_ai(cid: int):
+    """The plan rewritten as a guide by the local model; slow on CPU (tens of seconds)."""
+    with Session() as s:
+        c = get_or_404(s, Component, cid)
+        p = remedy.plan(s, c)
+    try:
+        return remedy.explain(c, p)
+    except RuntimeError as e:
+        raise HTTPException(503, str(e))
 
 
 @router.get("/components/{cid}/cpe-suggestions")

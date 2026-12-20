@@ -110,6 +110,14 @@
     .filter((c) => (!f.vendor || c.vendor === f.vendor) && (!f.type || c.type === f.type) &&
       (!f.vuln || VULN[f.vuln](rank(c))) && (!f.ident || IDENT[f.ident](c)) && (!f.device || DEVICE[f.device](c)))
     .toSorted((a, b) => (sort ? dir * cmp(a, b) : -byRank(a, b)) || a.name.localeCompare(b.name)))
+  // tree: firmware and modules right under their device (SBOM nesting); a child shown without its parent is a root
+  let tree = $derived.by(() => {
+    const ids = new Set(shown.map((c) => c.id)), kids = new Map(), out = []
+    for (const c of shown) if (ids.has(c.parent_id)) kids.set(c.parent_id, [...(kids.get(c.parent_id) ?? []), c])
+    const walk = (c, depth) => { out.push({ c, depth }); for (const k of kids.get(c.id) ?? []) walk(k, depth + 1) }
+    for (const c of shown) if (!ids.has(c.parent_id)) walk(c, 0)
+    return out
+  })
 
   load()
 </script>
@@ -182,9 +190,9 @@
         {/each}
       </tr></thead>
       <tbody>
-      {#each shown as c (c.id)}
-        <tr>
-          <td><a href={`#/component/${c.id}`}><b>{c.name}</b></a>{#if c.tag}<div class="muted">{c.tag}</div>{/if}</td>
+      {#each tree as { c, depth } (c.id)}
+        <tr class:child={depth}>
+          <td style:padding-left={depth ? `${0.6 + depth * 1.4}rem` : undefined}>{#if depth}<span class="branch" aria-hidden="true">└</span>{/if}<a href={`#/component/${c.id}`}><b>{c.name}</b></a>{#if c.tag}<div class="muted">{c.tag}</div>{/if}</td>
           <td>{c.version}</td><td>{c.vendor}</td><td><Tag value={c.type} /></td><td>{c.model}</td>
           <td class="muted">{[c.cpe && 'CPE', c.purl && 'PURL'].filter(Boolean).join(' · ') || '—'}</td>
           <td><a href={`#/component/${c.id}`} class="plain"><SeverityCounts open={c.open} resolved={c.findings - c.open_findings} /></a></td>
@@ -265,6 +273,8 @@
 {/if}
 
 <style>
+  .branch { color: var(--ink-2); margin-right: .4rem; }
+  tr.child td { background: color-mix(in srgb, var(--panel-2) 45%, transparent); }
   .summary { margin-top: 0; }
   .notes { white-space: pre-wrap; background: var(--bg); border-left: 3px solid var(--line-2); padding: .4rem .8rem; }
   .plain { text-decoration: none; }

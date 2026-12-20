@@ -4,7 +4,10 @@
   import { api, json, OPEN } from './api.svelte.js'
   import SeverityCounts from './inventory/SeverityCounts.svelte'
   import FindingsTable from './inventory/FindingsTable.svelte'
+  import RemedyPlan from './inventory/RemedyPlan.svelte'
   import DevicePicker from './inventory/DevicePicker.svelte'
+  import Tag from './ui/Tag.svelte'
+  import Toggle from './ui/Toggle.svelte'
 
   let { id } = $props()
 
@@ -17,6 +20,18 @@
   let suggestions = $state(null)
 
   async function load() { c = await api(`/components/${id}`) }
+  // closed findings (risolte, non vulnerabili, falsi positivi) hidden unless asked; the choice is remembered
+  let showClosed = $state(localStorage.getItem('showClosed') === '1')
+  const shown = $derived(c ? (showClosed ? c.findings : c.findings.filter((x) => OPEN.includes(x.status))) : [])
+  // open findings the installed version already fixes: re-checked when the version or a status changes
+  let patched = $state([])
+  const pkey = $derived(c ? `${c.version}|${c.findings.map((x) => x.status).join()}` : '')
+  $effect(() => { if (pkey) api(`/components/${id}/patched`).then((r) => (patched = r)) })
+  async function resolvePatched() {
+    if (!confirm(`Segnare come Risolte ${patched.length} vulnerabilità già corrette dalla versione ${c.version}?`)) return
+    await api(`/components/${id}/patched/resolve`, { method: 'POST' })
+    await load()
+  }
   // every field is editable: without a CPE the version (and name, vendor) is what matches the advisories
   const FIELDS = ['name', 'type', 'vendor', 'version', 'tag', 'model', 'cpe', 'purl']
   let editing = $state(false)
@@ -66,13 +81,13 @@
 
 {#if c}
   <div class="crumbs"><a href="#/products">Oggetti</a> › <a href={`#/product/${c.product.id}/${c.release.id}`}>{c.product.name}</a> › rev. {c.release.version} › {c.name}</div>
-  <div class="page-head"><h1>{c.name} {c.version}</h1><span class="pill">{c.type}</span>
+  <div class="page-head"><h1>{c.name} {c.version}</h1><Tag value={c.type} />
     <span class="spacer"></span>
     {#if editing}<button class="small" onclick={() => edit(false)} disabled={busy}>Annulla</button>
     {:else}
       <button class="small" onclick={() => edit(true)}>Modifica</button>
       {#if c.device_id}<a class="button small" href={`#/device/${c.device_id}`}>Vai al dispositivo</a>
-      {:else}<button class="small" onclick={makeDevice} title="Aggiungi alla lista dispositivi con nome, produttore, codice d'ordine e CPE del componente">+ Crea dispositivo</button>{/if}
+      {:else if c.type === 'device'}<button class="small" onclick={makeDevice} title="Aggiungi alla lista dispositivi con nome, produttore, codice d'ordine e CPE del componente">+ Crea dispositivo</button>{/if}
       <button class="small link danger" onclick={remove}>Elimina componente</button>
     {/if}</div>
 
@@ -149,12 +164,24 @@
     </section>
   {/if}
 
+  <RemedyPlan {id} findings={c.findings} />
+
   <h2>Vulnerabilità collegate ({c.findings.length})</h2>
-  <FindingsTable findings={c.findings} from={id} />
+  <div class="bar">
+    <Toggle label="Mostra risolte ed escluse" checked={showClosed}
+      onchange={(v) => { showClosed = v; localStorage.setItem('showClosed', v ? '1' : '0') }} />
+    {#if !showClosed && shown.length < c.findings.length}<span class="muted">{c.findings.length - shown.length} nascoste</span>{/if}
+    <span class="spacer"></span>
+    {#if patched.length}<button class="small" onclick={resolvePatched}
+      title={patched.map((x) => `${x.advisory}: corretta in ${x.fix[0]}`).join('\n')}>
+      Segna risolte {patched.length} corrette dalla versione {c.version}</button>{/if}
+  </div>
+  <FindingsTable findings={shown} from={id} />
 {/if}
 
 <style>
   .view { display: flow-root; }
+  .bar { display: flex; align-items: center; gap: .8rem; margin-bottom: .6rem; flex-wrap: wrap; }
   .photo { float: right; margin: 0 0 1rem 1rem; }
   .photo img { display: block; max-width: min(16rem, 40vw); max-height: 16rem; object-fit: contain; }
 </style>

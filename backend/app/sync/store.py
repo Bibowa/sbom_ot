@@ -8,7 +8,7 @@ from ..db import Advisory, AdvisoryCpe, AdvisoryCve, AdvisoryPkg, CveInfo, Findi
 from ..feeds import http
 
 ADV_COLS = ("id", "title", "description", "severity", "cvss", "vector", "cwes", "cves", "published", "modified",
-            "url", "references", "remediation", "products")
+            "url", "references", "remediation", "remediations", "products")
 write_lock = threading.Lock()  # one writer at a time: sync thread and API requests share the advisory tables
 
 
@@ -27,7 +27,7 @@ def save_advisories(source_id, advs):
             s.execute(delete(Advisory).where(Advisory.source_id == source_id, Advisory.id.in_(rejected)))
         for i in range(0, len(rows), 500):  # stay under the bind-parameter limit
             chunk = rows[i:i + 500]
-            values = [{"source_id": source_id, **{c: a.get(c, [] if c in ("cwes", "cves", "references", "products") else
+            values = [{"source_id": source_id, **{c: a.get(c, [] if c in ("cwes", "cves", "references", "remediations", "products") else
                                                      None if c == "cvss" else "") for c in ADV_COLS}}
                       for a in chunk]
             stmt = _insert(Advisory).values(values)

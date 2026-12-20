@@ -46,14 +46,23 @@ def parse(doc):
     def helper(pid):
         return prods.get(pid, {}).get("product_identification_helper", {})
 
-    pairs = [(pid, pid) for pid in prods]  # (product carrying order numbers, product carrying the cpe)
-    pairs += [(r.get("relates_to_product_reference"), r.get("product_reference")) for r in tree.get("relationships", [])]
-    products = set()
-    for dev, sw in pairs:
+    # (product id, product carrying order numbers, product carrying the cpe); a relationship has an id of its own
+    pairs = [(pid, pid, pid) for pid in prods]
+    pairs += [(r.get("full_product_name", {}).get("product_id"), r.get("relates_to_product_reference"),
+               r.get("product_reference")) for r in tree.get("relationships", [])]
+    products, keys_of = set(), {}  # keys_of: product id -> its (model, cpe, name) keys, for the remediations
+    for pid, dev, sw in pairs:
         cpe = cpes.base(helper(sw).get("cpe", "")) if helper(sw).get("cpe") else ""
         models = [key(m) for m in helper(dev).get("model_numbers", []) + helper(dev).get("skus", [])]
         for m in [m for m in models if m and m != "*"] or [""]:
-            products.add((m, cpe, key(prods.get(dev, {}).get("name", ""))))
+            k = (m, cpe, key(prods.get(dev, {}).get("name", "")))
+            products.add(k)
+            keys_of.setdefault(pid, set()).add(k)
+    for r in tree.get("relationships", []):  # "firmware X installed on device Y": either alone is that product too
+        rid = r.get("full_product_name", {}).get("product_id")
+        for part in (r.get("relates_to_product_reference"), r.get("product_reference")):
+            keys_of.setdefault(rid, set()).update(keys_of.get(part, ()))
+    groups = {g.get("group_id"): g.get("product_ids", []) for g in tree.get("product_groups", [])}
 
     d = doc["document"]
     vulns = doc.get("vulnerabilities", [])
@@ -61,6 +70,17 @@ def parse(doc):
     best = max(cvss, key=lambda c: c.get("baseScore", 0), default={})
     notes = {n.get("category"): n.get("text", "") for n in d.get("notes", [])}
     fixes = dict.fromkeys(r.get("details", "") for v in vulns for r in v.get("remediations", []))
+    # structured remediations: one per (category, text, url), with the CVEs and products it covers
+    rems = {}
+    for v in vulns:
+        for r in v.get("remediations", []):
+            e = rems.setdefault((r.get("category", ""), r.get("details", "")[:4000], r.get("url", "")),
+                                (set(), set(), [False]))
+            if v.get("cve"):
+                e[0].add(v["cve"])
+            pids = r.get("product_ids", []) + [p for g in r.get("group_ids", []) for p in groups.get(g, [])]
+            e[1].update(k for pid in pids for k in keys_of.get(pid, ()))
+            e[2][0] |= not pids  # no product listed: the remediation is for the whole advisory
     return {"id": d["tracking"]["id"], "title": d.get("title", ""),
             "description": notes.get("summary") or notes.get("description") or notes.get("general", ""),
             "cvss": best.get("baseScore"), "vector": best.get("vectorString", ""),
@@ -72,6 +92,9 @@ def parse(doc):
             "url": next((r["url"] for r in d.get("references", []) if r.get("category") == "self"), ""),
             "references": [r["url"] for r in d.get("references", []) if r.get("category") != "self"][:50],
             "remediation": "\n\n".join(filter(None, fixes))[:20000],
+            "remediations": [{"cat": cat, "text": t, "url": u, "cves": sorted(cv), "all": every[0],
+                              "p": [{"m": m, "c": c, "n": n} for m, c, n in sorted(ps)][:200]}
+                             for (cat, t, u), (cv, ps, every) in rems.items()][:100],
             "products": [{"m": m, "c": c, "n": n} for m, c, n in products]}
 
 

@@ -1,8 +1,8 @@
 """Advisories of the local mirror: search, summary, detail."""
 from fastapi import APIRouter
 
-from ..db import Advisory, Session
-from ..services import advisories
+from ..db import Advisory, Component, Session
+from ..services import advisories, remedy
 from .deps import get_or_404
 
 router = APIRouter(prefix="/api/advisories")
@@ -32,6 +32,11 @@ def advisories_summary():
 
 
 @router.get("/{pk}")
-def advisory_detail(pk: int):
+def advisory_detail(pk: int, component: int | None = None):
+    """component: the page was opened from it -> its own remedies apart from the other products'."""
     with Session() as s:
-        return advisories.detail(s, get_or_404(s, Advisory, pk))
+        a = get_or_404(s, Advisory, pk)
+        out = advisories.detail(s, a)
+        if component:
+            out["for_component"] = remedy.for_advisory(s, get_or_404(s, Component, component), a)
+        return out

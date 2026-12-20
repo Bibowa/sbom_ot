@@ -10,9 +10,12 @@ export const sevKey = (s) => (SEV_ORDER.includes(s) ? s : 'N.D.')
 export const SEV_COLOR = { CRITICAL: '#ff7b8c', HIGH: '#ff8a6a', MEDIUM: '#f4cd7c', LOW: '#e3d9c2', 'N.D.': '#7d879a' }
 export const SEV_LABEL = { CRITICAL: 'Critiche', HIGH: 'Alte', MEDIUM: 'Medie', LOW: 'Basse', 'N.D.': 'N.D.' }
 
-// categories/types get COOL hues only (teal..indigo): warm = severity, violet = exploitation
+// categories/types: hues away from warm (severity) and violet (exploitation)
 const CAT_HUES = [172, 190, 205, 222, 238]
-export const catHue = (s = '') => CAT_HUES[[...String(s).toLowerCase()].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % CAT_HUES.length]
+// component types sit side by side in tables: one fixed, well-separated hue each
+const TYPE_HUES = { device: 215, firmware: 160, 'operating-system': 95, application: 310, library: 188,
+  framework: 245, container: 125, file: 60 }
+export const catHue = (s = '') => TYPE_HUES[String(s).toLowerCase()] ?? CAT_HUES[[...String(s).toLowerCase()].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % CAT_HUES.length]
 
 // EPSS: probability of exploitation in the next 30 days
 export const epssText = (e) => (e == null ? '' : `${(e * 100).toFixed(e < 0.01 ? 2 : 1)}%`)
