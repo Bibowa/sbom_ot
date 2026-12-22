@@ -12,6 +12,16 @@ STATIC_DIR = os.getenv("STATIC_DIR", "static")  # built Svelte UI, copied there 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
 
+TRANSLATE_DIR = os.getenv("TRANSLATE_DIR", "")  # en-it model (services/translate.py), set in the image; empty = no translation
+
+# mail server of the customer notifications (services/notify.py); without host and sender: only the .eml download
+SMTP_HOST = os.getenv("SMTP_HOST", "")
+SMTP_PORT = int(os.getenv("SMTP_PORT") or 587)
+SMTP_SECURITY = os.getenv("SMTP_SECURITY") or "starttls"  # starttls | ssl | none
+SMTP_USER = os.getenv("SMTP_USER", "")
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+SMTP_FROM = os.getenv("SMTP_FROM", "")
+
 HTTP_TIMEOUT = 120  # seconds, every download
 HTTP_USER_AGENT = "sbom_ot"
 SYNC_LOG_DAYS = 90  # sync_log retention

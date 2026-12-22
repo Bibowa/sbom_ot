@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import logging
 import os
+import re
 import secrets
 from datetime import timedelta
 
@@ -21,20 +22,25 @@ SESSION_DAYS = 7  # ponytail: fixed expiry, no sliding renewal; add it if a week
 # key -> (label, description); everyone logged in reads everything, writes need the key
 PERMISSIONS = {
     "portfolio": ("Modificare il portafoglio", "Oggetti, revisioni SBOM, componenti, dispositivi, triage e documenti degli oggetti"),
+    "customers": ("Gestire i clienti", "Anagrafica, contratti di manutenzione, linee collegate e dispositivi da notificare"),
+    "pso": ("PSO: notifiche ai clienti", "Unico ruolo che può inviare, scaricare o scartare le notifiche di vulnerabilità ai clienti e modificarne i modelli"),
     "sources": ("Gestire le fonti", "Configurare e sincronizzare le fonti di vulnerabilità"),
     "documents": ("Gestire i tipi di documento", "Tipi di documento richiesti e relativi template"),
     "users": ("Amministrare", "Utenti, autorizzazioni, backup e ripristino del database"),
 }
-FREE_WRITES = ("/api/auth/", "/api/proneta")  # own password, logout, file conversion: no data changes
+FREE_WRITES = ("/api/auth/", "/api/proneta", "/api/translate")  # own password, logout, file conversion, translation: no data changes
 
 
 def needed(method, path):
     """The permission a request needs, None if any logged-in user may do it."""
     if path.startswith(("/api/users", "/api/backup", "/api/version/update")):
         return "users"
+    if re.match(r"/api/(notifications|mail-templates|customers/\d+/report)\b", path) and (method != "GET" or path.endswith("/eml")):
+        return "pso"  # whatever reaches a customer, the .eml included
     if method == "GET" or path.startswith(FREE_WRITES):
         return None
-    for prefix, key in (("/api/sources", "sources"), ("/api/doc-types", "documents")):
+    for prefix, key in (("/api/sources", "sources"), ("/api/doc-types", "documents"),
+                        ("/api/customers", "customers")):
         if path.startswith(prefix):
             return key
     return "portfolio"
@@ -72,12 +78,12 @@ def require(request: Request):
 
 
 def bootstrap():
-    """No users yet: create "admin" with ADMIN_PASSWORD, or a random password written to the log."""
+    """No users yet: create "admin" (every permission but pso: that role is assigned on purpose) with ADMIN_PASSWORD, or a random password written to the log."""
     with Session() as s:
         if s.scalar(select(func.count(User.id))):
             return
         pw = os.getenv("ADMIN_PASSWORD") or secrets.token_urlsafe(12)
-        s.add(User(username="admin", password_hash=hash_password(pw), permissions=list(PERMISSIONS)))
+        s.add(User(username="admin", password_hash=hash_password(pw), permissions=[k for k in PERMISSIONS if k != "pso"]))
         s.commit()
     if not os.getenv("ADMIN_PASSWORD"):
         log.warning("Creato l'utente 'admin' con password %s : cambiala dopo il primo accesso", pw)

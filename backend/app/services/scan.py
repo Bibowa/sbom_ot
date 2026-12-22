@@ -10,6 +10,7 @@ from ..matching import cpe
 from ..matching.purl import purl_key
 from ..matching.vendor_index import VendorIndex
 from ..matching.versions import cpe_version_matches, pkg_version_matches
+from . import notify
 from .util import chunks
 
 
@@ -19,10 +20,11 @@ def vendor_index(s, active=None):
     return VendorIndex(s.scalars(select(Advisory).join(Source).where(Source.id.in_(active), Source.type.in_(VENDOR_TYPES))))
 
 
-def scan(s, r, comps=None, prune=False):
+def scan(s, r, comps=None, prune=False, tell_customer=False):
     """Match the components of release r (or only `comps` of it) against the local mirror of the enabled sources:
     NVD (cpe + version ranges), OSV (purl + versions), vendor advisories (cpe, order number, name). Adds the new findings.
-    prune: after a component was edited, drop its untriaged findings that no longer match (triaged ones are kept)."""
+    prune: after a component was edited, drop its untriaged findings that no longer match (triaged ones are kept).
+    tell_customer: put the new findings in the draft notification of the object's customer."""
     only = comps is not None
     comps = r.components if comps is None else comps
     hits = {}  # (component id, advisory pk) -> matched_by
@@ -61,6 +63,8 @@ def scan(s, r, comps=None, prune=False):
                              .where(Component.release_id == r.id)).all())
     new = [Finding(component_id=c, advisory_pk=a, matched_by=how) for (c, a), how in hits.items() if (c, a) not in existing]
     s.add_all(new)
+    if tell_customer:
+        notify.collect(s, r.product, new)
     pruned = 0
     if prune:
         for c in comps:
@@ -76,9 +80,10 @@ def scan(s, r, comps=None, prune=False):
 
 def scan_latest(s):
     """Rescan the newest SBOM revision of every inventory object, e.g. after a sync brought new advisories.
+    Only here customers are notified: after an import or an edit the findings are new to the app, not to the world.
     Returns (revisions scanned, new findings)."""
     latest = [max(p.releases, key=lambda r: r.created_at) for p in s.scalars(select(Product)) if p.releases]
-    return len(latest), sum(scan(s, r)["new"] for r in latest)
+    return len(latest), sum(scan(s, r, tell_customer=True)["new"] for r in latest)
 
 
 def cpe_suggestions(s, c):

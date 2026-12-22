@@ -26,7 +26,7 @@ import httpx  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 
 from app.config.sources import KEV_URL  # noqa: E402
-from app.db import Advisory, AdvisoryCpe, CveInfo, Finding, Session, Source, SyncLog  # noqa: E402
+from app.db import Advisory, AdvisoryCpe, Component, Customer, CveInfo, Finding, Session, Source, SyncLog  # noqa: E402
 from app.main import app  # noqa: E402
 
 CDX = {"bomFormat": "CycloneDX", "specVersion": "1.5", "components": [
@@ -216,7 +216,7 @@ with TestClient(app) as cli:
     assert op["permissions"] == ["portfolio"] and not op["is_admin"]
     assert cli.put(f"/api/users/{op['id']}", json={"permissions": ["nope"]}).status_code == 400
     assert cli.put(f"/api/users/{op['id']}", json={"username": "admin"}).status_code == 409
-    assert {p["key"] for p in cli.get("/api/auth/permissions").json()} == {"portfolio", "sources", "documents", "users"}
+    assert {p["key"] for p in cli.get("/api/auth/permissions").json()} == {"portfolio", "customers", "pso", "sources", "documents", "users"}
     ro = cli.post("/api/users", json={"username": "ro", "password": "ro-pass-1", "permissions": []}).json()
     assert cli.put(f"/api/users/{ro['id']}", json={"username": "lettore"}).json()["username"] == "lettore"
     with TestClient(app) as reader:  # no permissions: reads everything, writes nothing
@@ -230,6 +230,8 @@ with TestClient(app) as cli:
         other.post("/api/auth/login", json={"username": "op", "password": "op-pass-1"})
         assert other.get("/api/sources").status_code == 200 and other.get("/api/doc-types").status_code == 200
         assert other.post("/api/doc-types", json={"name": "x"}).status_code == 403
+        assert other.post("/api/customers", json={"name": "x"}).status_code == 403
+        assert other.post("/api/notifications/1/send").status_code == 403
         assert other.post("/api/sources/sync-all").status_code == 403 and other.get("/api/users").status_code == 403
         assert other.put("/api/auth/password", json={"old": "bad", "new": "op-pass-2"}).status_code == 400
         assert other.put("/api/auth/password", json={"old": "op-pass-1", "new": "op-pass-2"}).status_code == 200
@@ -478,6 +480,32 @@ with TestClient(app) as cli:
                                                           "cpe": "cpe:2.3:a:openssl:openssl:3.0.1:*:*:*:*:*:*:*"}).json()["new_findings"] == 1
     assert cli.put(f"/api/components/{fw['id']}", json={"name": " "}).status_code == 400
     assert cli.get(f"/api/releases/{rid2}").json()["scan_status"] == status_before  # revision status untouched
+    # device and its firmware are one unit: the version moves on both, each keeps its own CPE
+    tp = cli.post("/api/products", json={"name": "Coppie"}).json()["id"]
+    fwc = {"type": "firmware", "bom-ref": "pn-1-fw", "name": "SW firmware", "version": "V4.5"}
+    old = {"type": "device", "bom-ref": "d2", "name": "Drive", "version": "HW2",
+           "components": [{"type": "firmware", "bom-ref": "f2", "name": "Drive fw", "version": "1.0"}]}
+    tr = cli.post(f"/api/products/{tp}/releases", data={"version": "1"}, files={"file": ("t.json", json.dumps(
+        {"bomFormat": "CycloneDX", "specVersion": "1.5", "components": [
+            {"type": "device", "bom-ref": "pn-1", "name": "SW", "version": "V4.5", "components": [fwc]}, old]}))}).json()["id"]
+    pair = lambda: {c["name"]: (c["id"], c["version"], c["cpe"]) for c in cli.get(f"/api/releases/{tr}").json()["components"]}  # noqa: E731
+    did, fid2 = pair()["SW"][0], pair()["SW firmware"][0]
+    put = lambda i, **kw: cli.put(f"/api/components/{i}", json=kw)  # noqa: E731
+    full_cpe = lambda p, v: f"cpe:2.3:o:acme:{p}:{v}:*:*:*:*:*:*:*"  # noqa: E731
+    put(did, cpe="cpe:2.3:h:acme:sw")
+    assert pair()["SW"][2].startswith("cpe:2.3:h:acme:sw:V4.5:") and pair()["SW firmware"][2] == ""  # not copied
+    put(fid2, cpe=full_cpe("sw_firmware", "V4.5"))
+    put(did, version="V4.6")
+    assert pair()["SW firmware"][1:] == ("V4.6", full_cpe("sw_firmware", "V4.6")) and pair()["SW"][2].startswith("cpe:2.3:h:acme:sw:V4.6:")
+    put(fid2, version="V4.7")  # from the firmware too
+    assert pair()["SW"][1] == "V4.7" and pair()["SW"][2].startswith("cpe:2.3:h:acme:sw:V4.7:")
+    put(did, cpe=full_cpe("sw_firmware", "V4.7"))  # same CPE by choice, then one changes: the other stays
+    put(did, cpe="cpe:2.3:h:acme:sw")
+    assert pair()["SW firmware"][2] == full_cpe("sw_firmware", "V4.7")
+    assert cli.get(f"/api/components/{did}").json()["twin"]["id"] == fid2
+    put(pair()["Drive"][0], version="HW3")  # hardware revision, not the firmware's version: left alone
+    assert pair()["Drive fw"][1] == "1.0" and cli.get(f"/api/components/{pair()['Drive'][0]}").json()["twin"] is None
+    cli.delete(f"/api/products/{tp}")
     # component added by hand: validated, matched at once, exported, removable
     assert cli.post(f"/api/releases/{rid2}/components", json={"name": " "}).status_code == 400
     assert cli.post(f"/api/releases/{rid2}/components", json={"name": "x", "cpe": "openssl"}).status_code == 400
@@ -565,6 +593,16 @@ with TestClient(app) as cli:
     nvd_pk = cli.get("/api/advisories", params={"q": "CVE-2022-0778"}).json()["items"][0]["pk"]
     assert cli.get(f"/api/advisories/{nvd_pk}").json()["cpe_matches"][0]["ee"] == "3.0.2"
 
+    # remedies in Italian: exact on versions and links, the unsure stays as it was, codes and product names untouched
+    from app.services import translate
+    en = ["Update to V36.0.208 or later version", "Block access to port 102/tcp with an external firewall.\nSee https://www.se.com/ww/en/x/",
+          "Do not open untrusted project files.", "CODESYS Control for Linux SL", "- Disable the\n  web server", ""]
+    ita = cli.post("/api/translate", json={"texts": en}).json()["texts"]
+    assert ita[0] == "Aggiornare alla versione V36.0.208 o successiva" and ita[3] == en[3] and ita[5] == "", ita
+    assert ita[1].startswith("Blocc") and "102/tcp" in ita[1] and ita[1].endswith("https://www.se.com/ww/en/x/"), ita
+    assert ita[2].startswith("Non aprire") and ita[4].startswith("- Disa") and "\n" not in ita[4], ita
+    assert not translate.faithful("Update to V36.0.208", "Aggiornare a V36.20.208") and not translate.faithful("Do not open it", "Aprire il file")
+    assert cli.post("/api/translate", json={"texts": ["x"] * 21}).status_code == 422
     # KEV + EPSS: sync through the scheduler functions, then visible on advisories and findings
     import gzip
     KEV = {"catalogVersion": "x", "vulnerabilities": [
@@ -643,16 +681,179 @@ with TestClient(app) as cli:
     assert cli.get("/api/sources/999999").status_code == 404
 
 
-    # ---- canvas: segments and positions saved on the object, shape checked
-    cpid = cli.post("/api/products", json={"name": "con-canvas"}).json()["id"]
-    assert cli.get(f"/api/products/{cpid}").json()["canvas"] == {}
-    lay = {"segments": [{"id": "s1", "name": "Quadro 1", "x": 0, "y": 0, "w": 400, "h": 300, "color": "#5b8def"}],
-           "items": {"Siemens|S7-1500|plc-1": {"x": 20, "y": 40}, "Siemens|ET 200SP|io-1": {"x": 240, "y": 40}},
-           "links": [{"id": "l1", "a": "Siemens|S7-1500|plc-1", "b": "Siemens|ET 200SP|io-1", "label": "PROFINET"}]}
-    assert cli.put(f"/api/products/{cpid}/canvas", json=lay).json() == lay
-    assert cli.get(f"/api/products/{cpid}").json()["canvas"] == lay
-    assert cli.put(f"/api/products/{cpid}/canvas", json={"segments": [{"id": "s1"}]}).status_code == 422
-    cli.delete(f"/api/products/{cpid}")
+    # ---- customers: contract states, validation, notifications only for findings a sync adds
+    from datetime import date, timedelta
+    from app.services import notify, scan as scan_service
+    day = date.today()
+    st = lambda **k: notify.contract_state(Customer(**{"contract": True, "contract_start": None, "contract_end": None} | k), day)  # noqa: E731
+    assert st(contract=False) == "assente" and st() == "attivo" and st(contract_start=day + timedelta(1)) == "futuro"
+    assert st(contract_end=day) == "in scadenza" and st(contract_end=day - timedelta(1)) == "scaduto" and st(contract_end=day + timedelta(61)) == "attivo"
+    assert notify.passes("HIGH", "HIGH") and not notify.passes("MEDIUM", "HIGH") and notify.passes("", "CRITICAL")  # unknown: shown
+    base = {"name": "ACME", "contact_first": " Maria", "contact_last": "De  Rossi ", "emails": [" it@acme.example ", "it@acme.example"], "min_severity": "LOW"}
+    assert cli.post("/api/customers", json=base | {"name": " "}).status_code == 400
+    assert cli.post("/api/customers", json=base | {"emails": ["a@b.it\nBcc: x@y.it"]}).status_code == 400
+    assert cli.post("/api/customers", json=base | {"contract_start": "2026-02-01", "contract_end": "2026-01-01"}).status_code == 400
+    cust = cli.post("/api/customers", json=base).json()
+    cid_ = cust["id"]
+    assert cust["emails"] == ["it@acme.example"] and cust["contact"] == "Maria De Rossi" and cust["contract_state"] == "assente"
+    assert cli.post("/api/customers", json=base | {"name": "acme"}).status_code == 409
+    prod = cli.get(f"/api/products/{pid}").json()
+    body = {k: prod[k] for k in ("name", "vendor", "description", "kind", "order_ref", "notes")}
+    assert cli.put(f"/api/products/{pid}", json=body | {"customer_id": 999999}).status_code == 404
+    cli.put(f"/api/products/{pid}", json=body | {"customer_id": cid_})
+    assert cli.get(f"/api/products/{pid}").json()["customer"] == "ACME"
+
+    def as_new():  # forget the findings, as if their advisories had not been published yet
+        with Session() as s:
+            for f in s.scalars(select(Finding)):
+                s.delete(f)
+            s.commit()
+
+    def sync_scan():
+        with Session() as s:
+            return scan_service.scan_latest(s)[1]
+
+    drafts = lambda: [n for n in cli.get("/api/notifications").json()["items"] if n["status"] == "draft"]  # noqa: E731
+    with Session() as s:
+        triaged = {(f.component_id, f.advisory_pk): (f.status, f.justification, f.resolved_at) for f in s.scalars(select(Finding))}
+    as_new()
+    assert sync_scan() and not drafts()  # no contract: nothing prepared
+    cli.put(f"/api/customers/{cid_}", json=base | {"contract": True, "contract_ref": "MC-1"})
+    as_new()
+    last = cli.get(f"/api/products/{pid}").json()["releases"][0]["id"]
+    assert cli.post(f"/api/releases/{last}/scan").json()["new"] and not drafts()  # manual scan / import: not news
+    as_new()
+    n_new = sync_scan()
+    d = drafts()[0]
+    assert n_new and d["to"] == ["it@acme.example"] and d["count"] and not d["hidden"] and "MC-1" in d["body"] and d["body"].startswith("Gentile Maria De Rossi,"), d
+    assert not sync_scan() and len(drafts()) == 1  # nothing new: same draft
+    # firmware findings sit under their device
+    assert {x["name"] for x in d["devices"]} <= {x["name"] for x in cli.get(f"/api/customers/{cid_}").json()["devices"]}
+    # triage and muted devices shrink the draft
+    with Session() as s:
+        fid = s.scalar(select(Finding.id).where(Finding.notification_id == d["id"]))
+    cli.put(f"/api/findings/{fid}", json={"status": "false_positive", "justification": "altro prodotto"})
+    assert drafts()[0]["hidden"] == 1
+    cli.put(f"/api/findings/{fid}", json={"status": "affected"})
+    assert "Impatto confermato" in drafts()[0]["body"]
+    keys = [x["key"] for x in cli.get(f"/api/customers/{cid_}").json()["devices"]]
+    full = base | {"contract": True, "contract_ref": "MC-1"}
+    cli.put(f"/api/customers/{cid_}", json=full | {"muted": keys})
+    assert len(cli.put(f"/api/customers/{cid_}", json=full).json()["muted"]) == len(keys)  # left out: unchanged
+    assert not drafts()[0]["count"]
+    cli.put(f"/api/customers/{cid_}", json=full | {"muted": []})
+    # objects saved with the rest, all or nothing
+    objs = lambda: [o["id"] for o in cli.get(f"/api/customers/{cid_}").json()["objects"]]  # noqa: E731
+    two = cli.post("/api/customers", json={"name": "Altro", "objects": [pid]})
+    assert two.status_code == 409 and "Altro" not in cli.get("/api/customers").text  # already ACME's: nothing created
+    assert cli.put(f"/api/customers/{cid_}", json=full | {"name": "Nuovo nome", "objects": [pid, 999999]}).status_code == 404
+    assert cli.get(f"/api/customers/{cid_}").json()["name"] == "ACME" and objs() == [pid]
+    cli.put(f"/api/customers/{cid_}", json=full | {"objects": []})
+    assert objs() == [] and not drafts()[0]["count"]  # no longer their object: nothing to tell
+    cu = cli.post("/api/users", json={"username": "comm", "password": "comm-pass-1", "permissions": ["customers"]}).json()
+    with TestClient(app) as other:
+        other.post("/api/auth/login", json={"username": "comm", "password": "comm-pass-1"})
+        assert other.put(f"/api/customers/{cid_}", json=full | {"objects": [pid]}).status_code == 403
+        assert other.put(f"/api/customers/{cid_}", json=full | {"objects": []}).status_code == 200
+    cli.delete(f"/api/users/{cu['id']}")
+    cli.put(f"/api/customers/{cid_}", json=full | {"objects": [pid]})
+    assert objs() == [pid]
+    # only the PSO sends: not even the administrator without that role, nor who manages the customers
+    me = cli.get("/api/auth/me").json()
+    assert me["is_admin"] and "pso" not in me["permissions"]
+    nurl, rurl = f"/api/notifications/{d['id']}", f"/api/customers/{cid_}/report"
+    for verb, u in (("post", nurl + "/send"), ("post", nurl + "/send?manual=true"), ("post", nurl + "/discard"), ("get", nurl + "/eml"),
+                    ("delete", "/api/mail-templates/avviso"), ("post", rurl + "?device=x"), ("get", rurl + "/eml?device=x")):
+        assert getattr(cli, verb)(u).status_code == 403, (verb, u)
+    assert cli.put(nurl, json={"template": "avviso"}).status_code == 403 and cli.get(rurl, params={"device": "x"}).status_code == 200
+    assert cli.get("/api/notifications").status_code == 200 and len(drafts()) == 1  # reading is free, nothing was closed
+    cli.put(f"/api/users/{me['id']}", json={"permissions": me["permissions"] + ["pso"]})
+    # fixed texts: every template renders; the draft remembers its own
+    keys = [t["key"] for t in cli.get("/api/notifications").json()["templates"]]
+    bodies = [cli.put(f"/api/notifications/{d['id']}", json={"template": k}).json()["body"] for k in keys]
+    assert len(keys) == 5 and len(set(bodies)) == 5 and drafts()[0]["template"] == keys[-1]
+    assert cli.put(f"/api/notifications/{d['id']}", json={"template": "x"}).status_code == 400
+    assert "Correzione: openssl, versione 3.0.2 o successiva." in bodies[keys.index("correzione")], bodies[keys.index("correzione")]
+    assert "Indicazione del produttore: " in bodies[keys.index("mitigazione")] and "Correzione:" not in bodies[0]
+    cli.put(f"/api/notifications/{d['id']}", json={"template": "avviso"})
+    # editable texts: subject, opening, closing; the generated list always stays; restorable
+    turl = "/api/mail-templates"
+    tpl = {t["key"]: t for t in cli.get(turl).json()["items"]}
+    assert set(tpl) == set(keys) and not any(t["modified"] for t in tpl.values()) and "{" not in "".join(t["preview"]["body"] for t in tpl.values())
+    mine = {"subject": "Avviso per {cliente}:\n{dispositivi}", "opening": "Buongiorno {referente},\r\n{contratto}ecco l'elenco. {}", "closing": "Firma PSO"}
+    assert cli.put(f"{turl}/avviso", json=mine).status_code == 400  # {} is not a placeholder
+    mine["opening"] = mine["opening"][:-3]
+    assert cli.put(f"{turl}/avviso", json=mine | {"closing": "{password}"}).status_code == 400 and cli.put(f"{turl}/avviso", json=mine | {"opening": " "}).status_code == 400
+    assert cli.put(f"{turl}/nope", json=mine).status_code == 404
+    was = drafts()[0]
+    assert cli.post(f"{turl}/avviso/preview", json=mine).json()["parts"]["closing"] == "Firma PSO" and drafts()[0]["body"] == was["body"]  # not saved
+    cli.put(f"{turl}/avviso", json=mine)
+    ed = drafts()[0]
+    assert ed["body"].startswith("Buongiorno Maria De Rossi,\nnell'ambito del contratto") and ed["body"].endswith("Firma PSO"), ed["body"]
+    assert ed["parts"]["generated"] == was["parts"]["generated"] and ed["parts"]["generated"] in ed["body"] and ed["subject"].startswith("Avviso per ACME: ")
+    assert next(t for t in cli.get(turl).json()["items"] if t["key"] == "avviso")["updated_by"] == "admin"
+    cli.delete(f"{turl}/avviso")
+    assert drafts()[0]["body"] == was["body"]
+    # report on one device: chosen vulnerabilities only; once recorded they leave the automatic draft
+    dev = next(x["key"] for x in cli.get(f"/api/customers/{cid_}").json()["devices"] if x["open"])
+    url = f"/api/customers/{cid_}/report"
+    pv = cli.get(url, params={"device": dev, "template": "urgente"}).json()
+    assert pv["count"] == len(pv["chosen"]) == len(pv["choices"]) and pv["subject"].startswith("ACME: URGENTE")
+    one = {"device": dev, "template": "urgente", "pks": str(pv["chosen"][0])}
+    assert cli.get(url, params=one).json()["count"] == 1 and cli.get(url, params=one | {"pks": ""}).json()["count"] == 0
+    cli.put(f"/api/customers/{cid_}", json=full | {"muted": [x["key"] for x in cli.get(f"/api/customers/{cid_}").json()["devices"]]})
+    assert cli.post(f"/api/notifications/{d['id']}/send").status_code == 400  # empty draft
+    cli.put(f"/api/customers/{cid_}", json=full | {"muted": []})
+    assert cli.post(url, params=one | {"pks": ""}).status_code == 400 and cli.post(url, params=one).status_code == 400  # nothing / no server
+    assert cli.get(url, params=one | {"template": "x"}).status_code == 400 and not cli.get(url, params=one | {"device": "x"}).json()["count"]
+    assert b"X-Unsent" in cli.get(url + "/eml", params=one).content
+    before = drafts()[0]["count"]
+    rep = cli.post(url, params=one | {"manual": True}).json()
+    assert rep["status"] == "sent" and rep["template"] == "urgente" and drafts()[0]["count"] == before - 1
+    # sending: server not configured, failing server (still a draft), delivered once
+    assert cli.post(f"/api/notifications/{d['id']}/send").status_code == 400
+    eml = cli.get(f"/api/notifications/{d['id']}/eml")
+    assert b"X-Unsent: 1" in eml.content and b"To: it@acme.example" in eml.content
+    mails = []
+
+    class FakeSMTP:
+        fail = True
+
+        def __init__(self, host, port, timeout): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def starttls(self): pass
+        def login(self, u, p): pass
+
+        def send_message(self, m):
+            if self.fail:
+                raise OSError("rifiutato")
+            mails.append(m)
+
+    real_smtp, notify.smtplib.SMTP = notify.smtplib.SMTP, FakeSMTP
+    notify.settings.SMTP_HOST, notify.settings.SMTP_FROM = "mail.example", "Tecnip <cyber@tecnip.example>"
+    assert cli.post(f"/api/notifications/{d['id']}/send").status_code == 502 and len(drafts()) == 1
+    FakeSMTP.fail = False
+    sent = cli.post(f"/api/notifications/{d['id']}/send").json()
+    assert sent["status"] == "sent" and sent["closed_by"] == "admin" and mails[0]["To"] == "it@acme.example" and mails[0]["Subject"] == sent["subject"]
+    assert cli.post(f"/api/notifications/{d['id']}/send").status_code == 409 and len(mails) == 1
+    assert not sync_scan() and not drafts()  # already told
+    notify.smtplib.SMTP, notify.settings.SMTP_HOST, notify.settings.SMTP_FROM = real_smtp, "", ""
+    # discarded: closed, not proposed again; the history outlives the findings
+    as_new()
+    sync_scan()
+    assert cli.post(f"/api/notifications/{drafts()[0]['id']}/discard").json()["status"] == "discarded" and not drafts()
+    as_new()
+    assert cli.get(f"/api/customers/{cid_}").json()["notifications"][-1]["count"] == sent["count"]
+    sync_scan()
+    assert cli.delete(f"/api/customers/{cid_}").status_code == 200 and not cli.get("/api/notifications").json()["items"]
+    assert cli.get(f"/api/products/{pid}").json()["customer_id"] is None
+    for r in cli.get(f"/api/products/{pid}").json()["releases"]:  # findings back as they were
+        cli.post(f"/api/releases/{r['id']}/scan")
+    with Session() as s:
+        for f in s.scalars(select(Finding)):
+            f.status, f.justification, f.resolved_at = triaged.get((f.component_id, f.advisory_pk), (f.status, f.justification, f.resolved_at))
+        s.commit()
 
     # ---- backup: no source mirror but the triage's advisories, sources reset; a bad file changes nothing
     import io

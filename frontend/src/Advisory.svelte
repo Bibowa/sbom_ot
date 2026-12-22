@@ -1,5 +1,6 @@
 <script>
   import Sev from './ui/Sev.svelte'
+  import Remedies from './inventory/Remedies.svelte'
   import Epss from './ui/Epss.svelte'
   import { TRIAGE } from './ui/theme.js'
   import { api, when, safeUrl, euvdUrl } from './api.svelte.js'
@@ -8,9 +9,6 @@
   let a = $state(null)
 
   ;(async () => { a = await api(`/advisories/${pk}${from ? `?component=${from}` : ''}`) })()
-  const fc = $derived(a?.for_component)
-  const CAT = { vendor_fix: 'Correzione del produttore', mitigation: 'Mitigazione', workaround: 'Soluzione temporanea',
-    none_available: 'Nessuna correzione disponibile', no_fix_planned: 'Nessuna correzione prevista', '': 'Rimedio' }
   const range = (c) => [c.si && `≥ ${c.si}`, c.se && `> ${c.se}`, c.ei && `≤ ${c.ei}`, c.ee && `< ${c.ee}`].filter(Boolean).join(', ')
 </script>
 
@@ -35,23 +33,7 @@
   </section>
 
   {#if a.description && a.description !== a.title}<h2>Descrizione</h2><pre>{a.description}</pre>{/if}
-  {#snippet remedies(list)}
-    {#each list as r}<div class="rem"><b>{CAT[r.cat] ?? r.cat}</b>{#if r.cves?.length} <span class="muted">({r.cves.join(', ')})</span>{/if}
-      {#if r.text}<pre>{r.text}</pre>{/if}{#if r.url}<a href={safeUrl(r.url)} target="_blank" rel="noreferrer">{r.url}</a>{/if}</div>{/each}
-  {/snippet}
-  {#if fc}
-    <h2>Rimedio per {fc.component}</h2>
-    <section class="card mine">
-      {#if fc.fix}<p>Versione senza la vulnerabilità: <b>{fc.fix.inclusive ? '' : 'successiva a '}{fc.fix.version}</b>{fc.fix.inclusive ? ' o successiva' : ''}.</p>{/if}
-      {#if fc.remedies.some((r) => !r.general)}{@render remedies(fc.remedies.filter((r) => !r.general))}
-      {:else if !fc.fix}<p class="muted">L'advisory non indica un rimedio specifico per questo prodotto.</p>{/if}
-      {#if fc.remedies.some((r) => r.general)}<details><summary>Testo completo dell'advisory, non filtrato per prodotto:
-        cerca la riga del modello</summary><pre>{a.remediation}</pre></details>{/if}
-    </section>
-    {#if fc.others.length}<details class="card"><summary>Rimedi per altri prodotti dell'advisory ({fc.others.length})</summary>
-      {@render remedies(fc.others)}</details>{/if}
-  {:else if a.remediations?.length}<h2>Rimedi indicati dal produttore</h2>{@render remedies(a.remediations)}
-  {:else if a.remediation}<h2>Rimedio indicato dal produttore</h2><pre>{a.remediation}</pre>{/if}
+  <Remedies {a} />
 
   {#if a.kev || a.eukev || a.epss != null || a.euvd_ids.length}
     <!-- closed by default; the summary keeps the badges visible -->
@@ -127,8 +109,3 @@
     <ul>{#each a.references as r}<li><a href={safeUrl(r)} target="_blank" rel="noreferrer">{r}</a></li>{/each}</ul>
   {/if}
 {/if}
-
-<style>
-  .mine { border-left: 3px solid var(--ok); }
-  .rem { margin: .4rem 0 .8rem; }
-</style>

@@ -1,7 +1,8 @@
 import { sevKey } from './ui/theme.js'
 
 // user: undefined while checking the session, null = show the login page
-export const ui = $state({ error: '', user: undefined })
+// drafts: customer notifications waiting to be sent (sidebar badge)
+export const ui = $state({ error: '', user: undefined, drafts: 0 })
 
 export async function api(path, opts = {}) {
   ui.error = ''
@@ -13,6 +14,14 @@ export async function api(path, opts = {}) {
     throw new Error(ui.error)
   }
   return body
+}
+
+export const can = (key) => ui.user.permissions.includes(key)
+
+export async function loadNotifications() {
+  const r = await api('/notifications')
+  ui.drafts = r.items.filter((n) => n.status === 'draft' && n.count).length
+  return r
 }
 
 export const json = (method, data) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })

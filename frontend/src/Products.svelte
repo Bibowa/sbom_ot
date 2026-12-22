@@ -26,7 +26,7 @@
   }
 
   let shown = $derived(products.filter((p) =>
-    `${p.name} ${p.order_ref} ${p.description} ${p.kind}`.toLowerCase().includes(filter.toLowerCase())))
+    `${p.name} ${p.order_ref} ${p.customer} ${p.description} ${p.kind}`.toLowerCase().includes(filter.toLowerCase())))
 
   load()
 </script>
@@ -42,10 +42,10 @@
   <ObjectForm sbom onsave={create} label={busy ? 'Importazione e scansione…' : 'Crea'} />
 {/if}
 
-<input placeholder="Cerca per nome, commessa, descrizione…" bind:value={filter} class="wide" />
+<input placeholder="Cerca per nome, commessa, cliente, descrizione…" bind:value={filter} class="wide" />
 <div class="table-wrap">
 <table>
-  <thead><tr><th>Nome</th><th>Tipo</th><th>Commessa</th><th>Revisione</th><th class="num">Componenti</th><th>Vulnerabilità aperte</th><th class="num">Rischio</th><th>Documenti</th><th>Ultima scansione</th></tr></thead>
+  <thead><tr><th>Nome</th><th>Tipo</th><th>Commessa</th><th>Cliente</th><th>Revisione</th><th class="num">Componenti</th><th>Vulnerabilità aperte</th><th class="num">Rischio</th><th>Documenti</th><th>Ultima scansione</th></tr></thead>
   <tbody>
   {#each shown as p (p.id)}
     {@const r = p.releases[0]}
@@ -53,6 +53,7 @@
       <td><a href={`#/product/${p.id}`}><b>{p.name}</b></a>{#if p.description}<div class="muted clip">{p.description}</div>{/if}</td>
       <td><Tag value={p.kind} /></td>
       <td>{p.order_ref}</td>
+      <td>{#if p.customer_id}<a href={`#/customer/${p.customer_id}`}>{p.customer}</a>{/if}</td>
       <td>{r?.version ?? '—'}{#if p.releases.length > 1}<span class="muted"> ({p.releases.length} rev.)</span>{/if}</td>
       <td class="num">{r?.components ?? ''}</td>
       <td>{#if r}<SeverityCounts open={r.open} resolved={r.resolved} />{:else}<span class="muted">nessuna SBOM</span>{/if}</td>
@@ -61,7 +62,7 @@
       <td class="muted">{r?.scan_status ?? ''}</td>
     </tr>
   {:else}
-    <tr><td colspan="9" class="muted">{products.length ? 'Nessun oggetto corrisponde alla ricerca.' : 'Nessun oggetto: creane uno e importa la sua SBOM CycloneDX/SPDX (anche da proneta2cdx.py).'}</td></tr>
+    <tr><td colspan="10" class="muted">{products.length ? 'Nessun oggetto corrisponde alla ricerca.' : 'Nessun oggetto: creane uno e importa la sua SBOM CycloneDX/SPDX (anche da proneta2cdx.py).'}</td></tr>
   {/each}
   </tbody>
 </table>

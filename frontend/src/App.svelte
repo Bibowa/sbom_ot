@@ -1,6 +1,6 @@
 <script>
   // layout as in Dependency-Track: sections in a left sidebar, administration grouped apart
-  import { api, json, ui } from './api.svelte.js'
+  import { api, json, ui, loadNotifications } from './api.svelte.js'
   import Login from './Login.svelte'
   import Users from './Users.svelte'
   import Permissions from './Permissions.svelte'
@@ -21,10 +21,12 @@
   import Tools from './Tools.svelte'
   import Devices from './Devices.svelte'
   import Device from './Device.svelte'
+  import Customers from './Customers.svelte'
+  import Customer from './Customer.svelte'
   import Icon from './Icon.svelte'
 
   // hash routes: #/dashboard  #/products  #/product/<id>[/<release id>]  #/component/<id>  #/add-component/<release id>
-  // #/cpe-auto/<release id>  #/devices[/review]  #/device/<id>[/edit]  #/advisories  #/advisory/<pk>[/<component id to go back to>]  #/sources  #/source/<id>  #/documents  #/users  #/permissions  #/backup  #/tools  #/flow[/azioni]  #/glossary
+  // #/cpe-auto/<release id>  #/devices[/review]  #/device/<id>[/edit]  #/advisories  #/advisory/<pk>[/<component id to go back to>]  #/customers[/notifications|/templates]  #/customer/<id>  #/sources  #/source/<id>  #/documents  #/users  #/permissions  #/backup  #/tools  #/flow[/azioni]  #/glossary
   let hash = $state(location.hash)
   window.addEventListener('hashchange', () => { hash = location.hash; ui.error = '' })
   let route = $derived((hash.slice(2) || 'dashboard').split('/'))
@@ -33,6 +35,7 @@
     { title: '', items: [{ href: 'dashboard', label: 'Dashboard', icon: 'dashboard', routes: ['dashboard'] }] },
     { title: 'Portafoglio', items: [
       { href: 'products', label: 'Oggetti', icon: 'objects', routes: ['products', 'product', 'component', 'add-component', 'cpe-auto'] },
+      { href: 'customers', label: 'Clienti', icon: 'customers', routes: ['customers', 'customer'] },
       { href: 'devices', label: 'Dispositivi', icon: 'devices', routes: ['devices', 'device'] },
       { href: 'advisories', label: 'Vulnerabilità', icon: 'vulns', routes: ['advisories', 'advisory'] },
     ] },
@@ -52,6 +55,7 @@
   let allowed = $derived(NAV.flatMap((g) => g.items).filter((it) => it.routes.includes(route[0])).every(can))
 
   api('/auth/me').then((u) => (ui.user = u), () => (ui.error = ''))  // a 401 sets ui.user = null: login page, no error on first visit
+  $effect(() => { if (ui.user) loadNotifications().catch(() => {}) })
   let confirmOut = $state()
   // running version; admins also hear about a newer GitHub release (the backend checks every 6 h)
   let version = $state(null)
@@ -103,6 +107,7 @@
       {#each g.items.filter(can) as it}
         <a href={`#/${it.href}`} class:active={it.routes.includes(route[0])} aria-current={it.routes.includes(route[0]) ? 'page' : undefined}>
           <Icon name={it.icon} />{it.label}
+          {#if it.href === 'customers' && ui.drafts}<span class="pill queue" title="Notifiche da inviare">{ui.drafts}</span>{/if}
         </a>
       {/each}
     {/each}
@@ -200,6 +205,10 @@
         {#key route[1]}<AddComponent rid={route[1]} />{/key}
       {:else if route[0] === 'component'}
         {#key route[1]}<Component id={route[1]} />{/key}
+      {:else if route[0] === 'customers'}
+        {#key route[1]}<Customers tab={route[1] ?? ''} />{/key}
+      {:else if route[0] === 'customer'}
+        {#key route[1]}<Customer id={route[1]} />{/key}
       {:else if route[0] === 'devices'}
         {#key route[1]}<Devices tab={route[1] ?? ''} />{/key}
       {:else if route[0] === 'tools'}

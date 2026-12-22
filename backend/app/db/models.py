@@ -1,5 +1,5 @@
 """ORM models. The schema itself is owned by the Alembic migrations (backend/migrations)."""
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import JSON, Float, ForeignKey, Index, LargeBinary, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -7,6 +7,56 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .session import Base, now
 
 # ---------------------------------------------------------------- inventory
+
+
+class Customer(Base):
+    """Who the objects (lines) were delivered to: contacts, cyber maintenance contract, what to notify (services/notify.py)."""
+    __tablename__ = "customer"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), unique=True)
+    contact_first: Mapped[str] = mapped_column(String(100), default="")
+    contact_last: Mapped[str] = mapped_column(String(200), default="")
+    phone: Mapped[str] = mapped_column(String(50), default="")
+    address: Mapped[str] = mapped_column(String(300), default="")
+    emails: Mapped[list] = mapped_column(JSON, default=list)  # recipients of the notifications
+    notes: Mapped[str] = mapped_column(Text, default="")
+    contract: Mapped[bool] = mapped_column(default=False)
+    contract_ref: Mapped[str] = mapped_column(String(100), default="")
+    contract_start: Mapped[date | None] = mapped_column(default=None)
+    contract_end: Mapped[date | None] = mapped_column(default=None)  # last valid day; None = open-ended
+    notify: Mapped[bool] = mapped_column(default=True)
+    min_severity: Mapped[str] = mapped_column(String(20), default="HIGH")
+    muted: Mapped[list] = mapped_column(JSON, default=list)  # device keys not to notify about
+
+    @property
+    def contact(self):
+        return f"{self.contact_first} {self.contact_last}".strip()
+
+
+class Notification(Base):
+    """New vulnerabilities for a customer: at most one draft each, computed live from its findings; once closed,
+    `sent` holds the mail as it was (recipients, subject, text, devices)."""
+    __tablename__ = "notification"
+    __table_args__ = (Index("uq_notification_draft", "customer_id", unique=True, postgresql_where=text("status = 'draft'")),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customer.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(10), default="draft")  # draft | sent | discarded
+    template: Mapped[str] = mapped_column(String(20), default="avviso")  # services/mail_templates.py
+    created_at: Mapped[datetime] = mapped_column(default=now)
+    closed_at: Mapped[datetime | None] = mapped_column(default=None)
+    closed_by: Mapped[str] = mapped_column(String(100), default="")
+    sent: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class MailTemplate(Base):
+    """A customer mail text edited in the app; no row = the original (services/mail_templates.py)."""
+    __tablename__ = "mail_template"
+    key: Mapped[str] = mapped_column(String(20), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(200))
+    opening: Mapped[str] = mapped_column(Text)
+    closing: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(default=now)
+    updated_by: Mapped[str] = mapped_column(String(100), default="")
 
 
 class Product(Base):
@@ -18,9 +68,7 @@ class Product(Base):
     kind: Mapped[str] = mapped_column(String(20), default="macchina")  # macchina | impianto | software
     order_ref: Mapped[str] = mapped_column(String(100), default="")  # riferimento commessa
     notes: Mapped[str] = mapped_column(Text, default="")
-    # canvas tab: segments (named rectangles) and component positions, keyed by vendor|name|tag so the layout
-    # carries over to the next SBOM revision (bom-refs change at every export, versions change by design)
-    canvas: Mapped[dict] = mapped_column(JSON, default=dict)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customer.id", ondelete="SET NULL"), default=None, index=True)
     releases: Mapped[list["Release"]] = relationship(back_populates="product", cascade="all, delete-orphan")
     documents: Mapped[list["ProductDocument"]] = relationship(back_populates="product", cascade="all, delete-orphan")
 
@@ -254,6 +302,8 @@ class Finding(Base):
     updated_at: Mapped[datetime] = mapped_column(default=now, onupdate=now)
     created_at: Mapped[datetime] = mapped_column(default=now)
     resolved_at: Mapped[datetime | None] = mapped_column(default=None)  # set when the status leaves OPEN_STATUSES
+    # customer notification that carries it, only for findings added by a sync
+    notification_id: Mapped[int | None] = mapped_column(ForeignKey("notification.id", ondelete="SET NULL"), default=None, index=True)
     component: Mapped[Component] = relationship(back_populates="findings")
     advisory: Mapped[Advisory] = relationship()
 

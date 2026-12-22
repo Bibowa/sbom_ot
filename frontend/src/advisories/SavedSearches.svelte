@@ -1,7 +1,8 @@
 <script>
-  import { PRESETS } from './filters.js'
+  import Dropdown from '../ui/Dropdown.svelte'
+  import { EMPTY, PRESETS, changed } from './filters.js'
 
-  let { onapply } = $props()
+  let { active, onapply } = $props()
   let saved = $state(JSON.parse(localStorage.advSearches ?? '[]'))
 
   const store = (list) => { saved = list; localStorage.advSearches = JSON.stringify(list) }
@@ -10,19 +11,24 @@
     const name = prompt('Nome della ricerca', '')?.trim()
     if (name) store([...saved.filter((s) => s.name !== name), { name, f }])
   }
+  const isOn = (x) => JSON.stringify(changed({ ...EMPTY, ...x })) === JSON.stringify(active)
+  function pick(e, x) {
+    e.currentTarget.closest('details').open = false
+    onapply(x)
+  }
+  let current = $derived([...PRESETS, ...saved].find((s) => isOn(s.f))?.name)
 </script>
 
-<div class="row chips">
-  <strong>Ricerche</strong>
-  {#each PRESETS as p}<button onclick={() => onapply(p.f)}>{p.name}</button>{/each}
+<Dropdown label="★ Ricerche" value={current}>
+  {#each PRESETS as p}<button class="opt" class:on={isOn(p.f)} onclick={(e) => pick(e, p.f)}>{p.name}</button>{/each}
+  {#if saved.length}<div class="opt-head">Salvate in questo browser</div>{/if}
   {#each saved as s (s.name)}
-    <span class="saved"><button class="mine" onclick={() => onapply(s.f)} title="Ricerca salvata">★ {s.name}</button><button
-      class="x" onclick={() => store(saved.filter((x) => x.name !== s.name))} title="Elimina ricerca salvata" aria-label={`Elimina ${s.name}`}>×</button></span>
+    <div class="saved"><button class="opt" class:on={isOn(s.f)} onclick={(e) => pick(e, s.f)}>{s.name}</button>
+      <button class="link" onclick={(e) => { e.stopPropagation(); store(saved.filter((x) => x.name !== s.name)) }}
+        title="Elimina ricerca salvata" aria-label={`Elimina ${s.name}`}>×</button></div>
   {/each}
-</div>
+</Dropdown>
 
 <style>
-  .saved { display: inline-flex; }
-  .saved .mine { border-radius: 14px 0 0 14px; border-right: 0; }
-  .saved .x { border-radius: 0 14px 14px 0; padding: .15rem .45rem; }
+  .saved { display: flex; align-items: center; }
 </style>

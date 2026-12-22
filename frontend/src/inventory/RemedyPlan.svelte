@@ -2,10 +2,14 @@
   // Remediation plan of a component: built by the backend (services/remedy.py) from the findings in status
   // "Vulnerabile"; only the remedies of each advisory that apply to THIS product. Optional guide from the local model.
   import Sev from '../ui/Sev.svelte'
+  import { tr } from '../translate.svelte.js'
+  import TranslationNote from '../ui/TranslationNote.svelte'
   import { api, safeUrl } from '../api.svelte.js'
 
   let { id, findings } = $props()
   let p = $state(null), guide = $state(null), busy = $state(false), err = $state('')
+  let detail = $state(false)
+  const VENDOR = ['fix', 'mitigate']  // steps with the vendor's own words, the others are ours
   const KIND = { urgent: ['Urgente', 'err'], check: ['Già corretta?', 'run'], update: ['Aggiorna', 'ok'], fix: ['Correzione', 'ok'], nofix: ['Senza patch', 'err'],
     mitigate: ['Mitigazione', 'queue'], general: ['Indicazione', ''], manual: ['Da verificare', 'queue'], pending: ['Triage', ''] }
 
@@ -28,29 +32,30 @@
     <section class="card plan">
       <p class="muted">{p.affected} vulnerabilità confermate su <b>{p.component}</b>. Sono riportati solo i rimedi che le advisory
         indicano per questo prodotto{#if p.target}; versione di destinazione <b>{p.target.version}</b>{/if}.</p>
+      {#if p.steps.some((s) => VENDOR.includes(s.kind))}<TranslationNote />{/if}
       <ol>
         {#each p.steps as s}
           <li><span class="pill {KIND[s.kind][1]}">{KIND[s.kind][0]}</span>
-            <span class="txt">{s.text}</span>
+            <span class="txt">{VENDOR.includes(s.kind) ? tr(s.text) : s.text}</span>
             {#if s.url}<a href={safeUrl(s.url)} target="_blank" rel="noreferrer">link</a>{/if}
             {#if s.advisories.length}<div class="muted small">{s.advisories.join(', ')}</div>{/if}</li>
         {/each}
       </ol>
-      <details>
+      <details bind:open={detail}>
         <summary>Dettaglio per advisory ({p.items.length})</summary>
-        <table>
+        {#if detail}<table>
           <thead><tr><th>Advisory</th><th>Gravità</th><th>Corretta in</th><th>Rimedi per questo prodotto</th></tr></thead>
           <tbody>
             {#each p.items as i}
               <tr><td class="nowrap"><a href={`#/advisory/${i.pk}/${id}`}>{i.id}</a>{#if i.kev} <span class="pill err">KEV</span>{/if}</td>
                 <td><Sev severity={i.severity} cvss={i.cvss} /></td>
                 <td>{i.fix ? `${i.fix.inclusive ? '' : '> '}${i.fix.version}` : '—'}{#if i.installed} <span class="muted small">(installata)</span>{/if}</td>
-                <td>{#each i.remedies as r}<div><b>{p.cat_label[r.cat] ?? r.cat}</b>: {r.text.slice(0, 300)}{r.text.length > 300 ? '…' : ''}</div>
+                <td>{#each i.remedies as r}<div><b>{p.cat_label[r.cat] ?? r.cat}</b>: {tr(r.text).slice(0, 300)}{tr(r.text).length > 300 ? '…' : ''}</div>
                   {:else}<span class="muted">nessuno</span>{/each}
                   {#if i.other_products}<div class="muted small">+ {i.other_products} per altri prodotti</div>{/if}</td></tr>
             {/each}
           </tbody>
-        </table>
+        </table>{/if}
       </details>
       {#if p.ai}
         <div class="ai">

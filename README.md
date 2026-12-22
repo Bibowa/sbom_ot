@@ -105,7 +105,7 @@ Struttura del backend (`backend/app`):
 | `main.py` | crea l'app FastAPI: migrazioni e scheduler all'avvio, router, UI compilata |
 | `config/` | `settings.py`: variabili d'ambiente e costanti; `sources.py`: tipi di fonte, regole sugli indirizzi, insieme fisso delle fonti |
 | `db/` | `session.py`: engine e sessioni; `models.py`: modelli ORM; `setup.py`: migrazioni e fonti predefinite; `queries.py`: query condivise |
-| `api/` | un router per sezione (`products`, `advisories`, `sources`), `schemas.py` per i body delle richieste |
+| `api/` | un router per sezione (`products`, `customers`, `advisories`, `sources`), `schemas.py` per i body delle richieste |
 | `services/` | logica usata dalle API: import/export SBOM, scansione, viste di advisory e fonti |
 | `feeds/` | download e parsing di ogni formato (NVD, CSAF, OSV, HMS, KEV/EUVD/EPSS); `http.py` gestisce ritmo, backoff e stop |
 | `matching/` | funzioni pure: normalizzazione, versioni, CPE, PURL, indice dei prodotti dei produttori |
@@ -138,5 +138,15 @@ Struttura del backend (`backend/app`):
    - OSV: per PURL e versione.
    - CSAF: per CPE, codice d'ordine o nome.
 6. **Triage**: ogni finding passa da `in_triage` ad `affected` / `not_affected` / `fixed` / `false_positive`.
+7. **Clienti e notifiche**: ogni oggetto può appartenere a un cliente (contatti, email, contratto di manutenzione cyber e scadenza).
+   Quando una sincronizzazione trova vulnerabilità nuove sugli oggetti di un cliente con contratto valido, prepara una
+   bozza di email raggruppata per dispositivo, filtrata per severità minima, dispositivi esclusi e triage. Solo il PSO
+   (autorizzazione dedicata, da assegnare in Autorizzazioni) la controlla e la invia a mano: dal server SMTP configurato in `.env` (`SMTP_*`) o scaricandola come `.eml` per Outlook.
+   Dalla scheda del cliente, "Segnala" prepara la stessa email per un solo dispositivo della linea. I testi fissi (avviso,
+   urgente, correzione disponibile, mitigazione, riepilogo) si modificano in *Clienti > Modelli* (solo PSO): oggetto, apertura e chiusura; l'elenco dei
+   dispositivi resta generato. Gli originali sono in `backend/app/services/mail_templates.py`.
+
+I rimedi dei produttori sono tradotti in italiano dentro l'app da un piccolo modello locale
+(`backend/app/services/translate.py`): OPUS-MT en-it, Helsinki-NLP, licenza CC-BY 4.0. Nessun dato esce dal PC.
    Per chiuderlo serve una giustificazione. L'export CycloneDX include lo stato come `analysis` (VEX).
 7. **Diff** tra versioni: componenti aggiunti, rimossi o aggiornati.

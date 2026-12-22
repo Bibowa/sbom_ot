@@ -10,7 +10,6 @@
   import FindingsTable from './inventory/FindingsTable.svelte'
   import ObjectForm from './inventory/ObjectForm.svelte'
   import ObjectDocuments from './inventory/ObjectDocuments.svelte'
-  import ObjectCanvas from './inventory/ObjectCanvas.svelte'
 
   let { id, rid = '' } = $props()
 
@@ -110,12 +109,19 @@
     .filter((c) => (!f.vendor || c.vendor === f.vendor) && (!f.type || c.type === f.type) &&
       (!f.vuln || VULN[f.vuln](rank(c))) && (!f.ident || IDENT[f.ident](c)) && (!f.device || DEVICE[f.device](c)))
     .toSorted((a, b) => (sort ? dir * cmp(a, b) : -byRank(a, b)) || a.name.localeCompare(b.name)))
-  // tree: firmware and modules right under their device (SBOM nesting); a child shown without its parent is a root
+  // tree: the firmware right under its device; a child shown without its parent is a root. A module (I/O card of a
+  // station) is a device of its own: a row at the top level that says where it is mounted
+  function mounted(c) {
+    const p = c.type === 'device' && c.parent_id && release.components.find((x) => x.id === c.parent_id)
+    const slot = /-slot([^-]+)-/.exec(c.ref ?? '')?.[1]
+    return p ? `montato su ${p.name}${slot ? `, slot ${slot}` : ''}` : ''
+  }
   let tree = $derived.by(() => {
     const ids = new Set(shown.map((c) => c.id)), kids = new Map(), out = []
-    for (const c of shown) if (ids.has(c.parent_id)) kids.set(c.parent_id, [...(kids.get(c.parent_id) ?? []), c])
+    const nested = (c) => c.type !== 'device' && ids.has(c.parent_id)
+    for (const c of shown) if (nested(c)) kids.set(c.parent_id, [...(kids.get(c.parent_id) ?? []), c])
     const walk = (c, depth) => { out.push({ c, depth }); for (const k of kids.get(c.id) ?? []) walk(k, depth + 1) }
-    for (const c of shown) if (!ids.has(c.parent_id)) walk(c, 0)
+    for (const c of shown) if (!nested(c)) walk(c, 0)
     return out
   })
 
@@ -150,7 +156,6 @@
     <button role="tab" aria-selected={tab === 'overview'} class:on={tab === 'overview'} onclick={() => (tab = 'overview')}>Panoramica</button>
     {#if release}
       <button role="tab" aria-selected={tab === 'components'} class:on={tab === 'components'} onclick={() => (tab = 'components')}>Componenti ({release.components.length})</button>
-      <button role="tab" aria-selected={tab === 'canvas'} class:on={tab === 'canvas'} onclick={() => (tab = 'canvas')}>Canvas</button>
       <button role="tab" aria-selected={tab === 'findings'} class:on={tab === 'findings'} onclick={() => (tab = 'findings')}>Vulnerabilità ({findings.length})</button>
     {/if}
     <button role="tab" aria-selected={tab === 'documents'} class:on={tab === 'documents'} onclick={() => (tab = 'documents')}>
@@ -192,7 +197,7 @@
       <tbody>
       {#each tree as { c, depth } (c.id)}
         <tr class:child={depth}>
-          <td style:padding-left={depth ? `${0.6 + depth * 1.4}rem` : undefined}>{#if depth}<span class="branch" aria-hidden="true">└</span>{/if}<a href={`#/component/${c.id}`}><b>{c.name}</b></a>{#if c.tag}<div class="muted">{c.tag}</div>{/if}</td>
+          <td style:padding-left={depth ? `${0.6 + depth * 1.4}rem` : undefined}>{#if depth}<span class="branch" aria-hidden="true">└</span>{/if}<a href={`#/component/${c.id}`}><b>{c.name}</b></a>{#if c.tag}<div class="muted">{c.tag}</div>{/if}{#if mounted(c)}<div class="muted">{mounted(c)}</div>{/if}</td>
           <td>{c.version}</td><td>{c.vendor}</td><td><Tag value={c.type} /></td><td>{c.model}</td>
           <td class="muted">{[c.cpe && 'CPE', c.purl && 'PURL'].filter(Boolean).join(' · ') || '—'}</td>
           <td><a href={`#/component/${c.id}`} class="plain"><SeverityCounts open={c.open} resolved={c.findings - c.open_findings} /></a></td>
@@ -210,8 +215,6 @@
       </tbody>
     </table>
     </div>
-  {:else if tab === 'canvas' && release}
-    {#key release.id}<ObjectCanvas pid={id} canvas={product.canvas} components={release.components} onsaved={(c) => (product.canvas = c)} />{/key}
   {:else if tab === 'findings' && release}
     <FindingsTable {findings} showComponent />
   {:else}
@@ -226,6 +229,7 @@
           <dl>
             <dt>Tipo</dt><dd>{product.kind}</dd>
             <dt>Commessa</dt><dd>{product.order_ref || '—'}</dd>
+            <dt>Cliente</dt><dd>{#if product.customer_id}<a href={`#/customer/${product.customer_id}`}>{product.customer}</a>{:else}—{/if}</dd>
             <dt>Descrizione</dt><dd>{product.description || '—'}</dd>
           </dl>
           {#if product.notes}<p class="notes">{product.notes}</p>{/if}

@@ -4,9 +4,11 @@
   import FilePick from '../ui/FilePick.svelte'
   let { value = {}, onsave, label, sbom = false } = $props()
   // svelte-ignore state_referenced_locally
-  let f = $state({ name: '', kind: 'macchina', order_ref: '', description: '', notes: '', vendor: '', ...value,
+  let f = $state({ name: '', kind: 'macchina', order_ref: '', description: '', notes: '', vendor: '', customer_id: null, ...value,
     documents: (value.documents ?? []).map((d) => d.doc_type_id) })
   let types = $state([])
+  let customers = $state([])
+  api('/customers').then((c) => (customers = c))
   api('/doc-types').then((t) => (types = t))
   const submit = (e) => { e.preventDefault(); onsave($state.snapshot(f), e.target) }
 </script>
@@ -17,6 +19,10 @@
     <option value="macchina">Macchina</option><option value="impianto">Impianto</option><option value="software">Software</option>
   </select></label>
   <label>Riferimento commessa <input bind:value={f.order_ref} placeholder="es. C-2026-014" /></label>
+  <label>Cliente <select bind:value={f.customer_id}>
+    <option value={null}>— nessuno —</option>
+    {#each customers as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+  </select></label>
   <label class="full">Descrizione <input bind:value={f.description} /></label>
   <label class="full">Note <textarea bind:value={f.notes} rows="3"></textarea></label>
   <fieldset class="full">

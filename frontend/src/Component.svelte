@@ -97,6 +97,10 @@
     {#if c.device_status}<span class="muted">({STATUS[c.device_status]})</span>{/if}
   {/snippet}
 
+  {#if c.twin}
+    <p class="muted">{c.type === 'device' ? 'Firmware di questo dispositivo' : 'Dispositivo di questo firmware'}: <a href={`#/component/${c.twin.id}`}>{c.twin.name} {c.twin.version}</a>.
+      {editing ? 'La versione viene aggiornata su entrambi; ognuno mantiene la propria CPE.' : ''}</p>
+  {/if}
   {#if editing}
     <form class="card" onsubmit={save}>
       <dl>

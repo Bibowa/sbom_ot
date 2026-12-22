@@ -144,7 +144,7 @@ h3 { font-size: .95rem; font-weight: 600; margin: 1rem 0 .4rem; color: var(--ink
 .page-head h1 { margin: 0; }
 
 /* tabs (object page) */
-.tabs { display: flex; gap: .2rem; border-bottom: 1px solid var(--line); margin: 1rem 0 .8rem; }
+.tabs { display: flex; flex-wrap: wrap; gap: .2rem; border-bottom: 1px solid var(--line); margin: 1rem 0 .8rem; }
 .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: .5rem .9rem; cursor: pointer; color: var(--ink-2); }
 .tabs button:hover:not(:disabled) { background: none; color: var(--ink); }
 .tabs button.on { border-bottom-color: var(--accent); color: var(--accent); font-weight: 600; }

@@ -1,10 +1,12 @@
+import { SEV_LABEL } from '../ui/theme.js'
+
 // filter model shared by the advisories page and its components
 export const EMPTY = { q: '', scope: 'id_title', category: '', source_id: '', type: '', severity: [], kev: false, eukev: false,
   epss_min: '', cvss_min: '', cvss_max: '', published_from: '', published_to: '', cwe: '', vector: '',
   with_findings: false, sort: 'modified', dir: 'desc', size: 50 }
-export const ADVANCED = ['epss_min', 'cvss_min', 'cvss_max', 'published_from', 'published_to', 'cwe', 'vector', 'type']
+export const sevText = (s) => SEV_LABEL[s] ?? 'Nessuna'  // NONE
 
-const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10)
+export const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10)
 // ready-made searches; the user's own are kept in this browser (localStorage)
 export const PRESETS = [
   { name: 'Sfruttate attivamente (KEV)', f: { kev: true, sort: 'published' } },

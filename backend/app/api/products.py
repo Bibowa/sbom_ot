@@ -4,16 +4,16 @@ import json
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from sqlalchemy import func, select
 
-from ..db import OPEN_STATUSES, STATUSES, Advisory, Component, Device, Finding, Product, ProductDocument, Release, Session, now
+from ..db import OPEN_STATUSES, STATUSES, Advisory, Component, Customer, Device, Finding, Product, ProductDocument, Release, Session, now
 from ..matching import cpe
 from ..services import advisories, sbom
-from ..services import cpe_auto, remedy
+from ..services import cpe_auto, remedy, twin
 from ..services import devices as device_engine
 from ..services import scan as scanning
 from ..services.util import row
 from .deps import get_or_404
 from .documents import documents_of, set_documents
-from .schemas import CanvasIn, ComponentIn, ComponentNew, FindingIn, ProductIn
+from .schemas import ComponentIn, ComponentNew, FindingIn, ProductIn
 
 router = APIRouter(prefix="/api")
 
@@ -47,11 +47,13 @@ def releases_of(s, p):
     return [row(r) | sums[r.id] for r in rs]
 
 
-def check(p: ProductIn):
+def check(s, p: ProductIn):
     if not p.name.strip():
         raise HTTPException(400, "Il nome è obbligatorio")
     if p.kind not in KINDS:
         raise HTTPException(400, f"Tipo ammesso: {', '.join(KINDS)}")
+    if p.customer_id is not None:
+        get_or_404(s, Customer, p.customer_id)
 
 
 @router.get("/products")
@@ -60,14 +62,15 @@ def list_products():
         docs = {pid: {"required": n, "uploaded": up} for pid, n, up in s.execute(
             select(ProductDocument.product_id, func.count(), func.count().filter(ProductDocument.file_name != ""))
             .group_by(ProductDocument.product_id))}
-        return [row(p) | {"releases": releases_of(s, p), "documents": docs.get(p.id, {"required": 0, "uploaded": 0})}
+        names = dict(s.execute(select(Customer.id, Customer.name)).all())
+        return [row(p) | {"customer": names.get(p.customer_id, ""), "releases": releases_of(s, p), "documents": docs.get(p.id, {"required": 0, "uploaded": 0})}
                 for p in s.scalars(select(Product).order_by(Product.name))]
 
 
 @router.post("/products")
 def create_product(p: ProductIn):
-    check(p)
     with Session() as s:
+        check(s, p)
         if s.scalar(select(Product).where(Product.name == p.name)):
             raise HTTPException(409, "Esiste già un oggetto con questo nome")
         obj = Product(**p.model_dump(exclude={"documents"}))
@@ -81,13 +84,14 @@ def create_product(p: ProductIn):
 def product_detail(pid: int):
     with Session() as s:
         p = get_or_404(s, Product, pid)
-        return row(p) | {"releases": releases_of(s, p), "documents": documents_of(p)}
+        c = s.get(Customer, p.customer_id) if p.customer_id else None
+        return row(p) | {"customer": c.name if c else "", "releases": releases_of(s, p), "documents": documents_of(p)}
 
 
 @router.put("/products/{pid}")
 def update_product(pid: int, body: ProductIn):
-    check(body)
     with Session() as s:
+        check(s, body)
         p = get_or_404(s, Product, pid)
         if s.scalar(select(Product).where(Product.name == body.name, Product.id != pid)):
             raise HTTPException(409, "Esiste già un oggetto con questo nome")
@@ -97,15 +101,6 @@ def update_product(pid: int, body: ProductIn):
             set_documents(s, p, body.documents)
         s.commit()
         return row(p)
-
-
-@router.put("/products/{pid}/canvas")
-def save_canvas(pid: int, body: CanvasIn):
-    with Session() as s:
-        p = get_or_404(s, Product, pid)
-        p.canvas = body.model_dump()
-        s.commit()
-        return p.canvas
 
 
 @router.delete("/products/{pid}")
@@ -275,11 +270,12 @@ def update_component(cid: int, body: ComponentIn):
         c = get_or_404(s, Component, cid)
         if body.name is not None and not body.name.strip():
             raise HTTPException(400, "Il nome è obbligatorio")
+        other, changed = twin.find(c), [c]  # device <-> its firmware
         if body.version is not None and body.version.strip() != c.version:
-            new = body.version.strip()
-            if c.cpe and cpe.version(c.cpe) == c.version.replace("\\", ""):  # CPE version was the component's: follow it
-                c.cpe = cpe.with_version(c.cpe, new)
-            c.version = new
+            twin.set_version(c, body.version.strip())
+            if other:
+                twin.set_version(other, c.version)
+                changed.append(other)
         for k in ("type", "vendor", "name", "tag"):
             if getattr(body, k) is not None:
                 setattr(c, k, getattr(body, k).strip())
@@ -290,7 +286,7 @@ def update_component(cid: int, body: ComponentIn):
         if body.model is not None:
             c.model = body.model
         s.commit()
-        res = scanning.scan(s, c.release, [c], prune=True)  # identifiers changed: match this component again
+        res = scanning.scan(s, c.release, changed, prune=True)  # identifiers changed: match again
         return row(c) | {"new_findings": res["new"], "removed_findings": res["pruned"]}
 
 
@@ -298,8 +294,9 @@ def update_component(cid: int, body: ComponentIn):
 def component_detail(cid: int):
     with Session() as s:
         c = get_or_404(s, Component, cid)
-        dev = s.get(Device, c.device_id) if c.device_id else None
+        dev, other = s.get(Device, c.device_id) if c.device_id else None, twin.find(c)
         return row(c) | {"release": row(c.release), "product": row(c.release.product),
+                         "twin": {k: getattr(other, k) for k in ("id", "name", "version", "cpe")} if other else None,
                          "device": {k: getattr(dev, k) for k in ("id", "name", "uid", "photo_type", "photo_at")} if dev else None,
                          "findings": findings_out(s, c.findings)}
 

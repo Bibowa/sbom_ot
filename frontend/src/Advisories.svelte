@@ -1,6 +1,6 @@
 <script>
   import { api, num, ENRICH_TYPES } from './api.svelte.js'
-  import { EMPTY, ADVANCED, clone, changed } from './advisories/filters.js'
+  import { EMPTY, clone, changed } from './advisories/filters.js'
   import SavedSearches from './advisories/SavedSearches.svelte'
   import SearchBox from './advisories/SearchBox.svelte'
   import Filters from './advisories/Filters.svelte'
@@ -19,13 +19,11 @@
   let data = $state({ total: 0, items: [] })
   let summary = $state({ categories: {}, severities: {} })
   let sources = $state([])
-  let more = $state(false)
   let loading = $state(false)
   let searches
   let timer, seq = 0
 
   let active = $derived(changed(f))
-  let advancedOn = $derived(ADVANCED.filter((k) => k in active).length)
   let pages = $derived(Math.max(1, Math.ceil(data.total / f.size)))
   let first = $derived(data.total ? (page - 1) * f.size + 1 : 0)
 
@@ -52,27 +50,25 @@
     else { f.sort = k; f.dir = ['id', 'title', 'source'].includes(k) ? 'asc' : 'desc' }
     reload()
   }
-  function apply(x) { f = { ...clone(EMPTY), ...clone(x) }; more = advancedOn > 0; reload() }
+  function apply(x) { f = { ...clone(EMPTY), ...clone(x) }; reload() }
   function clearOne(k) { f[k] = clone(EMPTY[k]); reload() }
 
   ;(async () => {
     summary = await api('/advisories/summary')
     sources = (await api('/sources')).filter((s) => !ENRICH_TYPES.includes(s.type))
     if (pre && !sources.some((s) => s.id === pre.id)) sources = [...sources, pre]
-    more = advancedOn > 0
     load()
   })()
 </script>
 
-<div class="page-head"><h1>Vulnerabilità</h1></div>
+<div class="page-head"><h1>Vulnerabilità</h1><span class="spacer"></span>
+  <SavedSearches bind:this={searches} {active} onapply={apply} /></div>
 <p class="muted">Advisory copiati nel database dalle fonti (pagina Fonti). Totale nel mirror:
   {num(Object.values(summary.categories).reduce((a, b) => a + b, 0))}</p>
 
-<SavedSearches bind:this={searches} onapply={apply} />
-
-<div class="card filters">
-  <SearchBox bind:f {sources} {reload} {later} />
-  <Filters bind:f bind:more {summary} {advancedOn} {reload} {later} />
+<SearchBox bind:f {reload} {later} />
+<div class="row filters">
+  <Filters bind:f {summary} {sources} {reload} {later} />
 </div>
 
 <div class="row">
@@ -88,6 +84,5 @@
 <Pager {page} {pages} ongo={(p) => { page = p; load() }} />
 
 <style>
-  .filters { padding-bottom: .4rem; }
-  .filters :global(.row) { margin: .35rem 0; }
+  .filters { margin: .7rem 0; }
 </style>

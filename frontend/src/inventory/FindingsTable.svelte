@@ -2,6 +2,7 @@
   import Sev from '../ui/Sev.svelte'
   import Epss from '../ui/Epss.svelte'
   import { TRIAGE } from '../ui/theme.js'
+  import FindingDialog from './FindingDialog.svelte'
   // findings with triage (status + justification), most urgent first
   import { api, json, OPEN } from '../api.svelte.js'
 
@@ -20,6 +21,13 @@
   let sorted = $derived(findings.toSorted((a, b) =>
     open(b) - open(a) || exploited(b) - exploited(a) || (b.advisory.epss ?? -1) - (a.advisory.epss ?? -1)
     || (b.advisory.cvss ?? 0) - (a.advisory.cvss ?? 0)))
+  // plain click: quick look with triage; ctrl/middle click still opens the full page
+  let peek = $state(null)
+  function look(e, f) {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return
+    e.preventDefault()
+    peek = { queue: [...sorted], start: sorted.indexOf(f) }
+  }
   let counts = $derived({
     open: findings.filter(open).length,
     kev: findings.filter((f) => open(f) && exploited(f)).length,
@@ -42,7 +50,7 @@
   {#each sorted as f (f.id)}
     <tr style={open(f) ? '' : 'opacity:.65'}>
       {#if showComponent}<td class="nowrap"><a href={`#/component/${f.component_id}`}>{f.component}</a></td>{/if}
-      <td class="nowrap"><a href={`#/advisory/${f.advisory.pk}${from && `/${from}`}`}>{f.advisory.id}</a>
+      <td class="nowrap"><a href={`#/advisory/${f.advisory.pk}${from && `/${from}`}`} onclick={(e) => look(e, f)}>{f.advisory.id}</a>
         {#if f.advisory.kev}<span class="badge kev" title={`CISA KEV · scadenza ${f.advisory.kev_due}`}>KEV</span>{/if}
         {#if f.advisory.eukev}<span class="badge eukev" title={`EU KEV di ENISA · dal ${f.advisory.eukev_added}`}>EU KEV</span>{/if}
         {#if f.advisory.cves.length && f.advisory.cves[0] !== f.advisory.id}<div class="muted">{f.advisory.cves.slice(0, 3).join(', ')}{f.advisory.cves.length > 3 ? '…' : ''}</div>{/if}</td>
@@ -60,3 +68,4 @@
   </tbody>
 </table>
 </div>
+{#if peek}<FindingDialog {...peek} onclose={() => (peek = null)} />{/if}
